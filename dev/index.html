@@ -1923,7 +1923,9 @@ const seaStage = (()=>{
   function goalIsle(on){
     if(isle.visible === on) return;
     isle.visible = on;
-    if(!on){ isleOff = []; isle.traverse(p=>{ const i = landables.indexOf(p); if(i >= 0){ landables.splice(i, 1); isleOff.push(p); } }); }   // (what was landable in it, and only that, comes back)
+    if(tree) tree.visible = on;   // (its tree hangs off root, not the island: left floating over the sea in the prologue. 12/19, user)
+    const off = o=>o.traverse(p=>{ const i = landables.indexOf(p); if(i >= 0){ landables.splice(i, 1); isleOff.push(p); } });
+    if(!on){ isleOff = []; off(isle); if(tree) off(tree); }   // (what was landable in it, and only that, comes back)
     else { landables.push(...isleOff); isleOff = []; }
     refreshLandables();
   }
