@@ -11635,7 +11635,7 @@ const Prologue = (()=>{
     together:['しるべ', 'いっしょに行こう。'], gust:['しるべ', 'わっ、強い風！'],
     lost:['しるべ', '風にあおられて離れてしまった。\n歌で呼んであげて。きっと戻ってくるから'],   // (lost, calm: user, 11/14; the wave now a gust, 11/15)
     calm:['みどり', '歌で落ち着いたよ。\n海水は苦手なんだ。'], go:['しるべ', 'よし、行こう。'],   // (海水: user, 11/15)
-    far1:['しるべ', '見て。みんなが海を渡っていく。'], far2:['しるべ', 'のんびり屋さんたちが、\n他にもいるみたい。\n探しに行こう。']};   // (far2: user, 11/15)
+    far1:['しるべ', '見て。みんなが海を渡っていく。'], far2:['みどり', 'わたしみたいに寝坊した子、\nほかにもいるかも。'], far3:['しるべ', 'きっといるよ。\n探しに行こう。']};   // (far2・far3: 案A, user 12/19. みどり finds there may be other late ones: before it was しるべ out of nowhere)
   // the field: in toward the knoll's great tree from over the flowers (x, height over the land, z), the tree looked at
   const FIELD = {from:[334, 19, 2474], to:[317, 23, 2457], look:[150, 14, 2250], len:3.8};   // (half: 11/14, user. the move halved with it, as slow as it was)
   // waking: a close look from the front and side (angle off the heading, how far, how high), round to the chase view
@@ -12060,7 +12060,7 @@ const Prologue = (()=>{
     }
     if(S.p === 'far'){                                                     // stage ④: the flock that went on ahead, far off
       guideTick(dt); farTick(dt);
-      at3(1.2, 'f1', ()=>line('far1')); at3(4.8, 'f2', ()=>line('far2'));
+      at3(1.2, 'f1', ()=>line('far1')); at3(4.8, 'f2', ()=>line('far2')); at3(8.4, 'f3', ()=>line('far3'));
       if(S.t > FAR.len){ S.p = 'end'; line(null); }
       return;
     }
@@ -12074,7 +12074,7 @@ const Prologue = (()=>{
      a little faster than そら (it is never caught up with). しるべ says who they are, and that there are other late ones;
      then the title comes up over that view, the flock still going. the words are 仮. (up 36 m at 340 m: at 62 it sat at the
      very top of an upright phone's screen, half cut off) */
-  const FAR = {ahead:340, up:36, side:-34, speed:20, turn:.2, span:6.5, gap:10, beat:1.5, poses:8, len:8.6, op:.7,   // (span: m across the wings, far bigger than life, to be seen at 340 m; beat: wingbeats a second)
+  const FAR = {ahead:340, up:36, side:-34, speed:20, turn:.2, span:6.5, gap:10, beat:1.5, poses:8, len:12.2, op:.7,   // (span: m across the wings, far bigger than life, to be seen at 340 m; beat: wingbeats a second)
     skeins:[{n:15, at:[0, 0, 0]}, {n:9, at:[-70, 9, 46]}]};   // (at: behind m, up m, to the right m of the first)
   let far = null, farGeo = null;
   // the bird's shape at each of FAR.poses moments of the flying clip (once): every mesh of the model, its corners where the
