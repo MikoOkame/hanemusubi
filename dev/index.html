@@ -95,6 +95,7 @@
   }
   #ui{position:fixed;inset:0;z-index:11;pointer-events:none;display:none}
   body.ready #ui{display:block}
+  body:has(#result.on) #ui{z-index:26}   /* (12/20, user: the card's own 写真を撮る gone; 📷 and ⚙ in the corner work over the card, as while flying) */
   .chip{
     background:var(--pane);border:1.5px solid var(--line);color:var(--ink);
     font-family:inherit;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);
@@ -658,7 +659,7 @@
     <h2>島に着いた</h2>
     <p id="rcount"></p>
     <ul id="rlist"></ul>
-    <div class="rbtns"><button id="bNextDay" style="display:none">次の渡りへ</button><button id="again">他の日へ</button><button id="bZukanRes" class="zlink">仲間図鑑</button><button id="bPhotoRes" class="zlink">写真を撮る</button></div>
+    <div class="rbtns"><button id="bNextDay" style="display:none">次の渡りへ</button><button id="again">他の日へ</button><button id="bZukanRes" class="zlink">仲間図鑑</button></div>
   </div>
 </div>
 <div id="toast"></div>
@@ -6632,6 +6633,7 @@ function openSettings(on){
   $('settings').classList.toggle('on', on);
   if(on) releaseAll();
   // (11/12, user: the dev build only, a way to the ending's event without all the feathers: in the flower field, while flying)
+  $('sRescue').parentElement.style.display = finished || finale || $('result').classList.contains('on') ? 'none' : '';   // (the day done: no start to go back to, 12/20)
   $('sDevGrandRow').style.display = DEV_OPEN && curStage === 'flower' && !finished && !finale ? '' : 'none';
   $('sDevTuneRow').style.display = DEV_OPEN && curStage === 'flower' && FLW_TUNE && document.body.classList.contains('ready') ? '' : 'none';
 }
@@ -6872,7 +6874,6 @@ hold($('bSing'), ()=>sing());
 tapBtn($('bFinish'), ()=>{ if(canFinish) finish(); });
 tapBtn($('bPhoto'), ()=>setPhoto(true));
 tapBtn($('bBook'), ()=>{ if(!finished) openZukan(); });   // (the flower field: the birds are called from the book)
-$('bPhotoRes').addEventListener('click', ()=>setPhoto(true));
 
 /* ============ photo mode ============
    time stops, the ui goes, and the camera comes loose: one finger (or the
