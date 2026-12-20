@@ -259,7 +259,8 @@
   #settings h2{font-size:1rem;font-weight:600;letter-spacing:.1em;display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem}
   #settings h3.sub{font-size:.8rem;letter-spacing:.12em;color:var(--ink-dim);margin:.9rem 0 .1rem;font-weight:500}
   #settings .ask{display:none;background:rgba(201,119,46,.08);padding:.6rem .5rem}
-  #settings .ask.on{display:flex}
+  #settings .ask.on{display:flex;flex-direction:column;align-items:stretch;gap:.5rem}   /* (12/20) the question on its own line, the two buttons side by side under it */
+  #settings .ask > span:last-child{display:flex;justify-content:flex-end;gap:.6rem}
   /* the dev build's colour panel for the flower field (11/19): low on the screen, the field seen above it, time stopped */
   #flwTune{position:fixed;left:0;right:0;bottom:0;z-index:40;display:none;justify-content:center;pointer-events:none}
   #flwTune.on{display:flex}
@@ -757,10 +758,10 @@
     <label class="row"><span>デバッグ表示<small>速度・高度・モーション名（H キー）</small></span><span class="sw"><input type="checkbox" id="sDebug"><i></i></span></label>
     <h3 class="sub">困ったとき</h3>
     <div class="row"><span>スタート地点へ戻る<small>群れごと戻る（R キー）</small></span><button id="sRescue" class="zlink small">戻る</button></div>
-    <div class="row"><span>他の日へ<small>日を選び直す・図鑑を見る</small></span><button id="sRestart" class="zlink small">移る</button></div>
+    <div class="row"><span>他の日へ<small>日を選び直す・図鑑を見る</small></span><button id="sRestart" class="zlink small">行く</button></div>
     <div class="row" id="sDevTuneRow" style="display:none"><span>（dev）花畑の色の調整<small>花と草の色をその場で変える</small></span><button id="sDevTune" class="zlink small">開く</button></div>
     <div class="row" id="sDevGrandRow" style="display:none"><span>（dev）最後の演出<small>花の園で、羽がそろっていなくても見る</small></span><button id="sDevGrand" class="zlink small">見る</button></div>
-    <div id="sRestartAsk" class="row ask"><span>今日の群れがほどける。他の日へ移る？</span><span><button id="sRestartNo" class="zlink small">やめる</button> <button id="sRestartYes" class="zlink small danger">移る</button></span></div>
+    <div id="sRestartAsk" class="row ask"><span>今日の群れがほどける。他の日へ行く？</span><span><button id="sRestartNo" class="zlink small">やめる</button> <button id="sRestartYes" class="zlink small danger">行く</button></span></div>
   </div>
 </div>
 <div id="flwTune"><div class="card">
