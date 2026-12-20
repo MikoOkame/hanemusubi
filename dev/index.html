@@ -7277,7 +7277,7 @@ function dayIntro(k, under){
   if(dayGoing || !model) return;
   dayGoing = true; Sound.init();
   const F = $('dayFade'), N = $('dayName'), I = STAGE_INFO[k];
-  F.classList.add('on');
+  F.classList.add('on'); Sound.fadeOut(1.1);
   setTimeout(()=>{
     if(under) under();
     curStage = k; paintStages();
@@ -7752,7 +7752,7 @@ function harmOf(song){
   return out;
 }
 const Sound = (()=>{
-  let ctx=null, master=null, bgm=null, sfx=null, rev=null, revIn=null, muted=false, t0=0, gen=0, bgmOn=true;
+  let ctx=null, master=null, bgm=null, sfx=null, rev=null, revIn=null, muted=false, t0=0, gen=0, bgmOn=true, revWet=null, faded=false;
   // 10/14: the renewed instruments, mix and reverb from 音綴り (docs/bgm_sound_upgrade.md; the user heard them there and took them).
   // ?oldmix=1 on the URL brings back the old ones, to hear the two side by side
   const OLD_MIX = /[?&]oldmix=1(&|$)/.test(location.search);
@@ -7784,7 +7784,7 @@ const Sound = (()=>{
     sfx = ctx.createGain(); sfx.gain.value = 1.0; sfx.connect(master);
     rev = ctx.createConvolver();
     rev.buffer = OLD_MIX ? noiseImpulse(2.8, 2.6) : roomImpulse(2.8, 2.6);
-    const wet = ctx.createGain(); wet.gain.value = .22; rev.connect(wet); wet.connect(master);
+    const wet = revWet = ctx.createGain(); wet.gain.value = .22; rev.connect(wet); wet.connect(master);
     // the way into the reverb: below 300 Hz cut, so the low notes' tails don't pile up into a muffled boom
     if(OLD_MIX) revIn = rev;
     else { revIn = ctx.createBiquadFilter(); revIn.type='highpass'; revIn.frequency.value=300; revIn.Q.value=.7; revIn.connect(rev); }
@@ -7998,6 +7998,8 @@ const Sound = (()=>{
       bgm.gain.cancelScheduledValues(t); bgm.gain.setValueAtTime(bgm.gain.value, t); bgm.gain.linearRampToValueAtTime(bgmOn ? bgmLevel() : 0, t + 1.0); }
     if(id && TRACKS[id]){ track = TRACKS[id]; trackId = id; }
     playingId = trackId;
+    if(faded){ faded = false; const t = ctx.currentTime;   /* after fadeOut: the new song comes up from silence */
+      for(const [gn, v] of [[bgm.gain, bgmOn ? bgmLevel() : 0], [revWet.gain, .22]]){ gn.cancelScheduledValues(t); gn.setValueAtTime(0, t); gn.linearRampToValueAtTime(v, t + 1.0); } }
     const my = ++gen, T = track, flat = T.flat, L = T.song.loopSec;
     let cur = 0, loop0 = ctx.currentTime + .15;
     t0 = loop0;
@@ -8032,6 +8034,16 @@ const Sound = (()=>{
   function songPos(){ if(!ctx || !gen) return null; const L = track.song.loopSec; return {id:playingId, pos:((ctx.currentTime - t0) % L + L) % L, loopSec:L}; }
   /* fade the current piece out, then bring the next one in */
   let swT = null;
+  /* (12/20, user: the title's song and the day's overlapped a little) the song and its reverb tail down to nothing under the
+     day's white fade; the scheduler stops once silent. the next start() brings both back up */
+  function fadeOut(sec){
+    if(!ctx || !gen) return;
+    if(swT){ clearTimeout(swT); swT = null; }
+    const t = ctx.currentTime;
+    for(const gn of [bgm.gain, revWet.gain]){ gn.cancelScheduledValues(t); gn.setValueAtTime(gn.value, t); gn.linearRampToValueAtTime(0, t + sec); }
+    faded = true; const my = gen;
+    setTimeout(()=>{ if(gen === my) gen++; }, sec*1000);
+  }
   function switchTo(id){
     if(!ctx || !TRACKS[id] || id===trackId) return;
     trackId = id;
@@ -8353,7 +8365,7 @@ const Sound = (()=>{
     ({ctx, master, bgm, sfx, rev, revIn, sends} = keep);
     return buf;
   }
-  return {init, start, switchTo, songPos, chord, chirp, call, chime, bell, shutter, wind, toggleMute, setBgm, duck, wake, recClock, renderOffline, get recEvents(){ return recEvents; }, get ready(){ return !!ctx; }, get playing(){ return gen > 0; }};
+  return {init, start, switchTo, fadeOut, songPos, chord, chirp, call, chime, bell, shutter, wind, toggleMute, setBgm, duck, wake, recClock, renderOffline, get recEvents(){ return recEvents; }, get ready(){ return !!ctx; }, get playing(){ return gen > 0; }};
 })();
 
 /* ============ floating notes ============ */
