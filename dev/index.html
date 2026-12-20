@@ -8598,6 +8598,7 @@ const defById = id=>CATALOG.find(d=>d.id===id) || PLAYER_DEF;
 let proLead = false;             // the prologue: always そら, whoever leads in the save
 function leadDef(){ if(proLead) return PLAYER_DEF; try{ return defById(zukan.player || 'me'); }catch(_){ return PLAYER_DEF; } }
 // today's lone birds: the player's own choice never waits on a rock as well
+const FLOCK_CALL_GAP = 20;   /* s between a flock bird's whole calls (12/20) */
 let MATES = [];
 function buildRoster(){
   const B = BIRDS[curStage], pid = leadDef().id, list = [];
@@ -8871,7 +8872,13 @@ class Mate {
     const d = _v.length();
     _w.set(1,0,0).applyQuaternion(camera.quaternion);
     const vol = (CALL_VOL[this.def.species] ?? 1)/(1+d*0.05), pan = _v.dot(_w)/Math.max(d,1);
-    const C = CALLS[this.def.species];
+    let C = CALLS[this.def.species];
+    /* (12/20, user: こま's whole call on every answer, flying in the flock, was too much) in the flock its whole call at most once
+       in FLOCK_CALL_GAP s; in between it answers with a short chirp like the rest. waiting on its rock, or lost: as before */
+    if(C && (this.state === 'follow' || this.state === 'ground')){
+      const now = clock.elapsedTime;
+      if(now < (this.flockCallAt || 0)) C = null; else if(now >= (this.callBusy || 0)) this.flockCallAt = now + FLOCK_CALL_GAP;
+    }
     if(C){                                   // its own call, whole: a note drawn for each syllable
       const now = clock.elapsedTime;
       if(now < (this.callBusy || 0)) return;  // still singing the last one
