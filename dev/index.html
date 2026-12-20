@@ -357,8 +357,9 @@
   #rlist li.miss{opacity:.35}
   #rlist i{width:14px;height:14px;border-radius:50%;display:inline-block;border:1px solid var(--line);flex:none}
   #rlist small{color:var(--ink-dim);font-size:.68rem;display:block}
-  #again{font-family:inherit;font-size:.9rem;color:var(--ink);background:none;
+  #again,#bNextDay{font-family:inherit;font-size:.9rem;color:var(--ink);background:none;
          border:1.5px solid var(--signal);padding:.6rem 1.6rem;cursor:pointer}
+  #result.hasNext #again{border:1px solid var(--line)}   /* (12/20: with 次の渡りへ there, it is the one marked) */
   #gather{
     position:fixed;left:50%;top:24%;transform:translate(-50%,8px);z-index:12;pointer-events:none;
     text-align:center;color:var(--ink);opacity:0;transition:opacity .8s, transform .8s;
@@ -560,6 +561,14 @@
   #proGate #proTap{display:none;color:var(--ink);font-size:1rem;animation:pro-breathe 2.6s ease-in-out infinite}
   #proGate.ready #proTap{display:block}
   @keyframes pro-breathe{0%,100%{opacity:.45} 50%{opacity:1}}
+  /* a day begins (12/20, user): the screen fades out to the paper, the day's name comes up on it, and the day fades in under the
+     name, which then goes. the name in type for now, till her drawn one (the day's button) comes */
+  #dayFade{position:fixed;inset:0;z-index:50;background:#faf4e8;opacity:0;pointer-events:none;transition:opacity 1.2s ease}
+  #dayFade.on{opacity:1;pointer-events:auto}
+  #dayName{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);z-index:51;pointer-events:none;text-align:center;white-space:nowrap;opacity:0;transition:opacity 1s ease}
+  #dayName.on{opacity:1}
+  #dayName p{font-size:.85rem;letter-spacing:.3em;color:var(--ink-dim)}
+  #dayName h1{margin-top:.3rem;font-family:"Shippori Mincho","Hiragino Mincho ProN","Yu Mincho",serif;font-size:clamp(2.4rem,13vw,3.4rem);font-weight:600;letter-spacing:.1em;color:var(--ink)}
   #proFade{position:fixed;inset:0;z-index:25;background:#faf4e8;opacity:0;pointer-events:none;transition:opacity 1.2s ease}
   #proFade.on{opacity:1}
   #proFade.now{transition:none}
@@ -649,7 +658,7 @@
     <h2>島に着いた</h2>
     <p id="rcount"></p>
     <ul id="rlist"></ul>
-    <div class="rbtns"><button id="again">タイトルに戻る</button><button id="bZukanRes" class="zlink">仲間図鑑</button><button id="bPhotoRes" class="zlink">写真を撮る</button></div>
+    <div class="rbtns"><button id="bNextDay" style="display:none">次の渡りへ</button><button id="again">他の日へ</button><button id="bZukanRes" class="zlink">仲間図鑑</button><button id="bPhotoRes" class="zlink">写真を撮る</button></div>
   </div>
 </div>
 <div id="toast"></div>
@@ -747,10 +756,10 @@
     <label class="row"><span>デバッグ表示<small>速度・高度・モーション名（H キー）</small></span><span class="sw"><input type="checkbox" id="sDebug"><i></i></span></label>
     <h3 class="sub">困ったとき</h3>
     <div class="row"><span>スタート地点へ戻る<small>群れごと戻る（R キー）</small></span><button id="sRescue" class="zlink small">戻る</button></div>
-    <div class="row"><span>タイトルに戻る<small>別の日を選ぶ・図鑑を見る</small></span><button id="sRestart" class="zlink small">戻る</button></div>
+    <div class="row"><span>他の日へ<small>日を選び直す・図鑑を見る</small></span><button id="sRestart" class="zlink small">移る</button></div>
     <div class="row" id="sDevTuneRow" style="display:none"><span>（dev）花畑の色の調整<small>花と草の色をその場で変える</small></span><button id="sDevTune" class="zlink small">開く</button></div>
     <div class="row" id="sDevGrandRow" style="display:none"><span>（dev）最後の演出<small>花の園で、羽がそろっていなくても見る</small></span><button id="sDevGrand" class="zlink small">見る</button></div>
-    <div id="sRestartAsk" class="row ask"><span>今日の群れがほどける。タイトルに戻る？</span><span><button id="sRestartNo" class="zlink small">やめる</button> <button id="sRestartYes" class="zlink small danger">戻る</button></span></div>
+    <div id="sRestartAsk" class="row ask"><span>今日の群れがほどける。他の日へ移る？</span><span><button id="sRestartNo" class="zlink small">やめる</button> <button id="sRestartYes" class="zlink small danger">移る</button></span></div>
   </div>
 </div>
 <div id="flwTune"><div class="card">
@@ -771,6 +780,8 @@ try{ var z = JSON.parse(localStorage.getItem('hanemusubi.dev.v1') || 'null');
 </script>
 <div id="proFade"></div><div id="proLine"></div><div id="proHint"></div><div id="proMark"><i>➤</i><span>みどり</span></div>
 <div id="proTitle"><h1>羽結び</h1><p>- HaneMusubi -</p></div>
+<div id="dayFade"></div>
+<div id="dayName"><p></p><h1></h1></div>
 <button id="proSkip" class="chip">スキップ</button>
 <div id="err"></div>
 
@@ -7231,8 +7242,7 @@ td.addEventListener('drop', e=>loadSkins(e.dataTransfer.files));
 
 /* sound may only start from a tap, so the start button is also the
    moment the song begins */
-$('start').addEventListener('click', ()=>{
-  if(!model) return;
+function beginDay(holdMsg){
   setStage(curStage);
   Sound.init(); Sound.start(stage.bgm);
   buildRoster(); paintSkin();
@@ -7242,9 +7252,32 @@ $('start').addEventListener('click', ()=>{
   const atDiary = startAtDiary;
   reset();
   placeDiary();
-  if(!atDiary) showStartMsg();   // (by the diary, past the ridge: the day's first word would be out of place)
+  if(!atDiary && !holdMsg) showStartMsg();   // (by the diary, past the ridge: the day's first word would be out of place)
   $('bBook').style.display = curStage === 'flower' ? '' : 'none';
-});
+  return atDiary;
+}
+/* a day begins with its name (12/20, user: after the prologue, on 次の渡りへ, and from the title's days). under: what is put away
+   once the screen is white (the prologue, the day before). the sound woken in the tap that asked for it (iOS) */
+let dayGoing = false;
+function dayIntro(k, under){
+  if(dayGoing || !model) return;
+  dayGoing = true; Sound.init();
+  const F = $('dayFade'), N = $('dayName'), I = STAGE_INFO[k];
+  F.classList.add('on');
+  setTimeout(()=>{
+    if(under) under();
+    curStage = k; paintStages();
+    N.querySelector('p').textContent = I.label.split('・')[0]; N.querySelector('h1').textContent = I.short;
+    N.classList.add('on');
+    setTimeout(()=>{
+      const atDiary = beginDay(true);
+      requestAnimationFrame(()=>requestAnimationFrame(()=>F.classList.remove('on')));
+      setTimeout(()=>{ N.classList.remove('on');
+        setTimeout(()=>{ dayGoing = false; if(!atDiary && !finished && !finale) showStartMsg(); }, 1000); }, 1200 + 1500);
+    }, 900);
+  }, 1250);
+}
+$('start').addEventListener('click', ()=>dayIntro(curStage));
 // a day's first word (S.text.startMsg; the star night's, 10/22): shown from the start until the first beat of the wings
 let startMsgOn = false;
 function showStartMsg(){ const el = $('startMsg'), m = stage.startMsg || ''; el.textContent = m; el.classList.toggle('on', !!m); startMsgOn = !!m; }
@@ -10394,6 +10427,7 @@ function finish(){
   const md = free ? 0 : medalFor(curStage, flock.length);
   $('rcount').innerHTML = (free ? '' : `結んだ羽　${flock.length} / ${stage.maxFlock}`) + (md ? `<span class="medal">${DAY_MARK(md)}${MEDAL_NAME[md]}</span>` : '') +
     (zukan.justUnlocked ? `<br><span class="unlock">${STAGE_INFO[zukan.justUnlocked].label} への道が開いた</span>` : '');
+  { const n = nextDayOf(curStage); $('bNextDay').style.display = n ? '' : 'none'; $('bNextDay').dataset.k = n || ''; $('result').classList.toggle('hasNext', !!n); }
   startFinale();              // the result card comes up once they've sung
 }
 /* back to the title: the day is dropped, the birds put away, the title song comes back */
@@ -10420,7 +10454,16 @@ function toTitle(){
   Sound.switchTo('yumemita');                    // (the title's song, 12/13)
   paintStages(); paintSkin();
 }
-$('again').addEventListener('click', toTitle);   // (10/20: it was "fly again", restartDay; the user wanted it to go back to the title)
+$('again').addEventListener('click', toTitle);
+/* the day after this one, if it is open (12/20, user, Claude's rule): the days in turn; after the star night the flower field once
+   it has opened (every day's bronze); none after the flower field */
+function nextDayOf(k){
+  if(k === 'flower') return null;
+  const n = STAGE_INFO[k].next || (k === 'star' ? 'flower' : null), I = n && STAGE_INFO[n];
+  if(!I || !I.ready) return null;
+  return (zukan.unlocked.includes(n) || (n === 'flower' && bronzeDays()) || DEV_OPEN) ? n : null;
+}
+$('bNextDay').addEventListener('click', ()=>{ const n = $('bNextDay').dataset.k; if(n) dayIntro(n, toTitle); });   // (10/20: it was "fly again", restartDay; the user wanted it to go back to the title)
 /* stuck somewhere: back to the day's start, the flock round you (10/23, user: the rest tree/rock was too far off on some days;
    the start is where every day begins anyway) */
 /* the diary by sumi's hill (the flower field, 10/23, user: flying all the way to sumi every time wore on; 仮案「日記をおいて、
@@ -10470,7 +10513,7 @@ function openDiary(){
   diaryOpen = true; releaseAll && releaseAll(); $('diaryBox').classList.add('on');
 }
 function closeDiary(){ diaryOpen = false; $('diaryBox').classList.remove('on'); }
-function goDay(k){ closeDiary(); toTitle(); curStage = k; paintStages(); $('start').click(); }
+function goDay(k){ closeDiary(); dayIntro(k, toTitle); }
 tapBtn($('bDiary'), ()=>{ if(document.body.classList.contains('nearDiary')) openDiary(); });
 $('diaryClose').addEventListener('click', closeDiary);
 /* the data carried to another browser or phone (10/29, user: written out as a string to keep, pasted in to go on; handy for
@@ -11661,6 +11704,7 @@ const Prologue = (()=>{
   const EST = {from:[43, 5, 25], to:[28, 8, 16], look:7, len:3.6};   // (60 degrees off the route's way: the bird seen between the leaves, 木2)
   let nest = null;
   const TITLE = 5;                                           // the title's hold (s)
+  let toSea = false, seaAsked = false;                       // (the first time it runs on into the sea's day: 12/20, user. again from the title, back to the title)
   const ease = u=>{ u = Math.min(1, Math.max(0, u)); return u*u*(3 - 2*u); };
   const at = (s, k, fn)=>{ if(t >= s && !done[k]){ done[k] = true; fn(); } };
   const fade = (v, now)=>{ const e = $('proFade'); e.classList.toggle('now', !!now); e.classList.toggle('on', v); if(now) void e.offsetWidth; };
@@ -11702,7 +11746,7 @@ const Prologue = (()=>{
 
   function start(){
     if(on || !model || !PRO_OK) return;
-    on = true; proLead = true; tot = 0;
+    on = true; proLead = true; tot = 0; toSea = !zukan.prologue; seaAsked = false;
     isleToast = true;                         // (the sea day's 「島に着いた」 is not said in the prologue: back at the title it is reset)
     Sound.init();                              // (in the tap, so the sound may start. the song itself after the field is built:)
     fade(true, true);
@@ -12236,7 +12280,10 @@ const Prologue = (()=>{
       btnFlap = false; axRoll = 0; axUp = 0; boost = 0;
       if(done.y0 === undefined) done.y0 = bird.position.y;
       at(.3, 'name', ()=>$('proTitle').classList.add('on'));
-      if(t >= TITLE){ finish(); return true; }   // (nothing more this frame: the bird is back on the start rock)
+      if(t >= TITLE){
+        if(!toSea){ finish(); return true; }   // (nothing more this frame: the bird is back on the start rock)
+        if(!seaAsked){ seaAsked = true; dayIntro('sea', finish); }   // (the first time, 12/20, user: 羽結び, the screen out, 海渡り in)
+      }
       V.y = Math.max(V.y, 0);
       flight(dt);
       farTick(dt); if(guide) guideTick(dt);     // (the far flock goes on under the name; しるべ stays by そら)
@@ -12260,7 +12307,7 @@ const Prologue = (()=>{
   const first = ()=>PRO_OK && !zukan.prologue && !zukan.runs && !Object.keys(zukan.birds || {}).length;
   if(!first()) H.classList.remove('pro1');
   $('proGate').addEventListener('click', ()=>{ if($('proGate').classList.contains('ready')) start(); });
-  $('proSkip').addEventListener('click', finish);
+  $('proSkip').addEventListener('click', ()=>{ if(toSea){ if(!seaAsked){ seaAsked = true; dayIntro('sea', finish); } } else finish(); });
   // the tutorial again, from the title (11/15, user: not from the diary, which is the way to the errands' days)
   if(PRO_OK){ $('bPro').style.display = ''; $('bPro').addEventListener('click', start); }
   // the tap is taken once the bird is in (its model, then its skins)
