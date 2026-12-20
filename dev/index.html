@@ -549,7 +549,7 @@
     background:#f6ecd8;border-left:2px solid var(--signal);
     padding:1rem 1.4rem;font-size:.85rem;line-height:1.7;max-width:40ch;display:none;
   }
-  /* ---------- the prologue (はじまりのプロローグ, docs/handoff.md): the first play only, before the title ----------
+  /* ---------- the prologue (はじまりのプロローグ, docs/spec/prologue.md): the first play only, before the title ----------
      #proGate: the first tap (sound may only start from one), in place of the title. html.pro1 is set before the game loads
      (the script under #proGate), so the title never flashes up first */
   #proGate{position:fixed;inset:0;z-index:30;display:none;flex-direction:column;align-items:center;justify-content:center;gap:1rem;
@@ -2571,7 +2571,7 @@ STAGES.storm = {
   text:{arriveMsg:'灯台の岬に着いた。ゆっくりしたら「渡りを終える」', arriveTitle:'嵐を抜けた',
         rareMsg:'入り江の岩に、光る羽が舞い降りた', escortMsg:n=>`灯台の下で ${n} が待っていた。歌いかけてみよう`},
 };
-/* ---- the fourth day: the star night (10/21, stage 1: the stage. docs/handoff.md 4.4). the user's choices: from the lighthouse's
+/* ---- the fourth day: the star night (10/21, stage 1: the stage. docs/spec/day4_star.md). the user's choices: from the lighthouse's
    cape (the storm's goal, the storm gone by) home to a lit window at the edge of the seaside town; the lone birds wait on stars
    (stage 2); nothing is lost (no hawk, the sea takes nobody); big parrots in the hawks' place (stage 3); the land drawn in code
    for now (tools/star_terrain_gen.py). the flight: up the cape's rising air and through the clouds, over the cloud sea under the
@@ -2642,7 +2642,7 @@ STAGES.star.spots = (()=>{ const out = []; for(const C of STAGES.star.stars.cons
   const [cx, cy, cz] = STAGES.star.stars.crescent.at; out[6] = out[7] = [cx, cz, 'star', cy];   // the rares (either of the two): the crescent's hollow
   return out; })();
 STAGES.star.house = {at:STAGES.star.goal};                // the house with the lit window (makeMountainStage: hill), on the goal, turned to the start
-/* ---- the fifth day: the flower field (10/22, stage 1: the stage. docs/handoff.md 4.5). the user's choices: after the star
+/* ---- the fifth day: the flower field (10/22, stage 1: the stage. docs/spec/day5_flower.md). the user's choices: after the star
    night, dawn: the window's outside goes white, and the flock flies out of 音綴り's window, over the town and the ridge behind
    it, and the view opens on a field of flowers round a big lake, the house on its bluff still seen back through the pass. no
    enemies, nothing lost; the birds of every day called up to fly together, and photographed (stage 2 on). the land drawn in
@@ -8144,7 +8144,9 @@ const Sound = (()=>{
      chord the song is holding: its middle pitch (each line's pitch over its length, on the log scale, weighted by how long) to the
      nearest of the chord's tones, by playing it a little faster or slower (REC_TUNE: false plays it at its own pitch). every node
      let go when the sound ends */
-  const REC_SRC = {'ウグイス':'eyJ2IjoxLCJUIjo1LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjEwMCwicmwiOjE2Nn0sInBhciI6eyJobSI6MSwicnYiOjUwLCJydCI6MS41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAuMDE3MiwyMTc5XSxbMC4wODM5LDIxNzldXX0seyJwIjpbWzAuMDk5NSwyMTc5XSxbMS4yNzMzLDIxNzldXX0seyJwIjpbWzEuNzkzNywzNTg1LjJdLFsxLjg2NDYsMjYzNS4yXV19LHsicCI6W1sxLjY0Miw1ODY5XSxbMS42OTMxLDY0OTguM10sWzEuNzI2MSw5MDg0LjZdXX0seyJwIjpbWzEuNDEzMiwyMjE4LjhdLFsxLjQ0OTUsMjI2MC44XSxbMS40ODksMzIxNS4zXV19LHsicCI6W1szLjAwODcsODU5LjFdLFszLjI1OTEsODU5LjddXX0seyJwIjpbWzMuMzM3MSw4NjAuMV0sWzMuNTE1MSw4NjEuMl1dfSx7InAiOltbMy42MDE0LDg2MS45XSxbMy43MzgsODY0LjddXX0seyJwIjpbWzMuODA0LDE0MjVdLFszLjg1MDIsMTc5MS44XV19LHsicCI6W1sxLjUxLDIyMTguOF0sWzEuNTQ2MywyMjYwLjhdLFsxLjU4NTgsMzIxNS4zXV19LHsicCI6W1szLjkxNjIsMjUzMS41XSxbMy45NTA4LDMxMTIuNl1dfSx7InAiOltbNC4wMjgsMjQ3MS43XSxbNC4wNTk5LDMxNDddXX0seyJwIjpbWzQuMDksMjEyOC43XSxbNC4xNDg1LDE5NDUuM11dfV0sInZhcnMiOltdfQ==', 'サンコウチョウ':'eyJ2IjoxLCJUIjoyLCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6MTIsImRjIjo3NCwic3UiOjEwMCwicmwiOjV9LCJwYXIiOnsiaG0iOjEsInJ2IjozMCwicnQiOjEsInNwIjo0MH0sInN0cm9rZXMiOlt7InAiOltbMCwzNDcwLjNdLFswLjE3ODUsMzcwNi45XV19LHsicCI6W1swLjMyNjksMjE0Ni43XSxbMC40ODUyLDIyNTUuNl1dfSx7InAiOltbMC41NjAzLDIyNzQuNF0sWzAuNzE4NiwyMzg5LjddXX0seyJwIjpbWzAuODAyMiwzNzYyLjldLFswLjg1ODksMzczMV0sWzEuMDI5MSwzMDczLjZdXX0seyJwIjpbWzEuNDYsMTM4Mi44XSxbMS41MjQzLDE1NzQuNV0sWzEuNTYzNiwzMTk3LjldXX0seyJwIjpbWzEuNzMsMTQ2NV0sWzEuNzk0MywxNjY4LjJdLFsxLjgzMzYsMzM4OC4xXV19LHsicCI6W1sxLjIsMTM4Mi44XSxbMS4yNjQzLDE1NzQuNV0sWzEuMzAzNiwzMTk3LjldXX1dLCJ2YXJzIjpbXX0='};
+  /* (12/20, user: every bird she has a voice for gets it: ジョウビタキ, コマドリ, スズメ too. コマドリ's drawn call below stays only for its length) */
+  const REC_SRC = {'ウグイス':'eyJ2IjoxLCJUIjo1LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjEwMCwicmwiOjE2Nn0sInBhciI6eyJobSI6MSwicnYiOjUwLCJydCI6MS41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAuMDE3MiwyMTc5XSxbMC4wODM5LDIxNzldXX0seyJwIjpbWzAuMDk5NSwyMTc5XSxbMS4yNzMzLDIxNzldXX0seyJwIjpbWzEuNzkzNywzNTg1LjJdLFsxLjg2NDYsMjYzNS4yXV19LHsicCI6W1sxLjY0Miw1ODY5XSxbMS42OTMxLDY0OTguM10sWzEuNzI2MSw5MDg0LjZdXX0seyJwIjpbWzEuNDEzMiwyMjE4LjhdLFsxLjQ0OTUsMjI2MC44XSxbMS40ODksMzIxNS4zXV19LHsicCI6W1szLjAwODcsODU5LjFdLFszLjI1OTEsODU5LjddXX0seyJwIjpbWzMuMzM3MSw4NjAuMV0sWzMuNTE1MSw4NjEuMl1dfSx7InAiOltbMy42MDE0LDg2MS45XSxbMy43MzgsODY0LjddXX0seyJwIjpbWzMuODA0LDE0MjVdLFszLjg1MDIsMTc5MS44XV19LHsicCI6W1sxLjUxLDIyMTguOF0sWzEuNTQ2MywyMjYwLjhdLFsxLjU4NTgsMzIxNS4zXV19LHsicCI6W1szLjkxNjIsMjUzMS41XSxbMy45NTA4LDMxMTIuNl1dfSx7InAiOltbNC4wMjgsMjQ3MS43XSxbNC4wNTk5LDMxNDddXX0seyJwIjpbWzQuMDksMjEyOC43XSxbNC4xNDg1LDE5NDUuM11dfV0sInZhcnMiOltdfQ==', 'サンコウチョウ':'eyJ2IjoxLCJUIjoyLCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6MTIsImRjIjo3NCwic3UiOjEwMCwicmwiOjV9LCJwYXIiOnsiaG0iOjEsInJ2IjozMCwicnQiOjEsInNwIjo0MH0sInN0cm9rZXMiOlt7InAiOltbMCwzNDcwLjNdLFswLjE3ODUsMzcwNi45XV19LHsicCI6W1swLjMyNjksMjE0Ni43XSxbMC40ODUyLDIyNTUuNl1dfSx7InAiOltbMC41NjAzLDIyNzQuNF0sWzAuNzE4NiwyMzg5LjddXX0seyJwIjpbWzAuODAyMiwzNzYyLjldLFswLjg1ODksMzczMV0sWzEuMDI5MSwzMDczLjZdXX0seyJwIjpbWzEuNDYsMTM4Mi44XSxbMS41MjQzLDE1NzQuNV0sWzEuNTYzNiwzMTk3LjldXX0seyJwIjpbWzEuNzMsMTQ2NV0sWzEuNzk0MywxNjY4LjJdLFsxLjgzMzYsMzM4OC4xXV19LHsicCI6W1sxLjIsMTM4Mi44XSxbMS4yNjQzLDE1NzQuNV0sWzEuMzAzNiwzMTk3LjldXX1dLCJ2YXJzIjpbXX0=',
+    'ジョウビタキ':'eyJ2IjoxLCJUIjo0LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjU5LCJybCI6MzQ5fSwicGFyIjp7ImhtIjowLCJydiI6MTMsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNDcyNy41XSxbMC4xNjYxLDQ4MjJdXX0seyJwIjpbWzEuMDQsNDcyNy41XSxbMS4yMDYxLDQ4MjJdXX0seyJwIjpbWzIuMDEsNDcyNy41XSxbMi4xNzYxLDQ4MjJdXX0seyJwIjpbWzMuMDQsNDcxNy45XSxbMy4xODkzLDQ3NDQuNl1dfV0sInZhcnMiOltdfQ==', 'コマドリ':'eyJ2IjoyLCJUIjoxLjEsInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJzaW5lIiwiaGIiOlsxLDAuODg1LDAuNDI2LDAuMTMzLDAuMiwwLjIzNiwwLjE0MywwLDAuMTExLDAuMTQxLDAuMDkxLDAsMC4wNzcsMC4xMDEsMC4wNjcsMF0sImhtIjowLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDQsInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjozLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDksInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfV0sInBhciI6eyJydiI6NTAsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsMzc4Mi4yXSxbMC4wOTkxLDM3ODIuMl1dLCJ2IjowfSx7InAiOltbMC4xMSwyNjc0LjRdLFswLjIwOTEsMjcwMC42XV0sInYiOjB9LHsicCI6W1swLjIxLDE4OTEuMV0sWzAuMjU5MSwxODkxLjFdXSwidiI6MH0seyJwIjpbWzAuMjY4NiwxOTU4LjNdLFswLjMyMDEsMjA4Ml1dLCJ2IjowfSx7InAiOltbMC4zMjk2LDIwNDcuNl0sWzAuMzU2NSwxNjk0LjZdXSwidiI6MH0seyJwIjpbWzAuMzc5NiwyMDU2LjFdLFswLjQwNjUsMTcwMS42XV0sInYiOjB9LHsicCI6W1swLjQyOTYsMjA2NC42XSxbMC40NTY1LDE3MDguNl1dLCJ2IjowfSx7InAiOltbMC40Nzk2LDIwNzMuMV0sWzAuNTA2NSwxNzE1LjddXSwidiI6MH0seyJwIjpbWzAuNTI5NiwyMDgxLjddLFswLjU1NjUsMTcyMi44XV0sInYiOjB9LHsicCI6W1swLjU3OTYsMjA5MC4zXSxbMC42MDY1LDE3MjkuOV1dLCJ2IjowfSx7InAiOltbMC42Mjk2LDIwOTguOV0sWzAuNjU2NSwxNzM3XV0sInYiOjB9LHsicCI6W1swLjY3OTYsMjEwNy42XSxbMC43MDY1LDE3NDQuMl1dLCJ2IjowfSx7InAiOltbMC43Mjk2LDIxMTYuM10sWzAuNzU2NSwxNzUxLjRdXSwidiI6MH0seyJwIjpbWzAuNzc5NiwyMTI1LjFdLFswLjgwNjUsMTc1OC43XV0sInYiOjB9LHsicCI6W1swLjgyOTYsMjEzMy44XSxbMC44NTY1LDE3NjUuOV1dLCJ2IjowfSx7InAiOltbMC44Nzk2LDIxNDIuN10sWzAuOTA2NSwxNzczLjJdXSwidiI6MH0seyJwIjpbWzAuOTI5NiwyMTUxLjVdLFswLjk1NjUsMTc4MC42XV0sInYiOjB9LHsicCI6W1swLjk3OTYsMjE2MC40XSxbMS4wMDY1LDE3ODcuOV1dLCJ2IjowfSx7InAiOltbMS4wMjk2LDIxNjkuNF0sWzEuMDU2NSwxNzk1LjNdXSwidiI6MH1dLCJ2YXJzIjpbXX0=', 'スズメ':'eyJ2IjoyLCJUIjowLjUsInZpIjoxLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJjdXN0b20iLCJoYiI6WzEsMCwwLjEwOCwwLjE5OCwwLjI2NCwwLjMxOSwwLjQwMSwwLjQzNCwwLjUxMywwLjU2NSwwLjY0MiwwLjczNSwwLjgxNSwwLjg3NSwwLjk0MSwwXSwiaG0iOjAsIkUiOnsiYXQiOjYwLCJkYyI6MjYsInN1IjoyNiwicmwiOjQwMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo1OCwicnIiOjMxMCwiamkiOjQ2LCJueiI6MiwiZGIiOjI0fSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6MSwiZGMiOjUsInN1Ijo4MSwicmwiOjE5MX0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo5LCJyciI6MTgwLCJqaSI6MCwibnoiOjIsImRiIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjB9XSwicGFyIjp7InJ2Ijo1LCJydCI6MC41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNjkyOC43XSxbMC4wNTcxLDUzMzAuMV0sWzAuMDcxLDI3NjQuM11dLCJ2IjowfSx7InAiOltbMC4zOSw2OTI4LjddLFswLjQ0NzEsNTMzMC4xXSxbMC40NjEsMjc2NC4zXV0sInYiOjB9XSwidmFycyI6W119'};
   const REC_TUNE = true, REC_GAIN = .16;     // (gain: measured, 12/17: at .3 it was 8-9 dB louder overall than the drawn calls (long held notes, not short syllables))
   const recV = {};
   const recSS = x=>{ x = Math.min(1, Math.max(0, x)); return x*x*(3 - 2*x); };
@@ -8398,6 +8400,7 @@ const MEDAL_NAME = ['', '銅メダル', '銀メダル', '金メダル'];
 const medalFor = (k, n)=>n >= ((STAGES[k] && STAGES[k].maxFlock) || 6) ? 3 : n >= 5 ? 2 : n >= 3 ? 1 : 0;
 const medalOf = k=>medalFor(k, (zukan.stages[k] || {}).best || 0);
 const bronzeDays = ()=>Object.keys(STAGE_INFO).filter(k=>k !== 'flower').every(k=>medalOf(k) >= 1);
+/* (12/20, user: every bird's name, kind and trait as they are now is settled for now; she will say when one changes. the 仮 below is history) */
 const BIRDS = {
   sea:{
     mates:[
@@ -8428,7 +8431,7 @@ const BIRDS = {
       {id:'hinata', name:'ひなた', species:'キビタキ',   tex:3, need:5, spot:3, trait:'日なたの色'},
       // 10/20 (user): ジョウビタキ went to the storm (a bird of open ground, not of the mountain's woods); in its place the
       // ウグイス, in a bush (a bird of the thickets, heard more than seen). name and trait 仮
-      {id:'uguisu', name:'うぐいす', species:'ウグイス',   tex:2, need:5, spot:4, trait:'藪の中で鳴く（仮）', size:.95},
+      {id:'uguisu', name:'うぐいす', species:'ウグイス',   tex:2, need:5, spot:4, trait:'藪の中で鳴く', size:.95},
     ],
     reserve:{id:'temari', name:'てまり', species:'コガラ', tex:0, need:4, trait:'小さな黒い帽子', size:.95, reserve:true},
     rareSpot:6,
@@ -8440,46 +8443,46 @@ const BIRDS = {
   // the storm's birds (10/20: all of them 仮, names, kinds and looks for the author to decide): birds of the shore
   storm:{
     mates:[
-      {id:'isora',   name:'いそら',   species:'イソヒヨドリ', tex:3, need:5, spot:2, trait:'磯の青（仮）'},   // name: the user's (10/20)
-      {id:'nagisa',  name:'なぎさ',   species:'ハクセキレイ', tex:0, need:3, spot:0, trait:'波打ちぎわを歩く（仮）'},
-      {id:'hayate',  name:'はやて',   species:'ツバメ',       tex:2, need:6, spot:4, trait:'風を切る（仮）'},
-      {id:'hiwa',    name:'ひわ',     species:'カワラヒワ',   tex:1, need:4, spot:1, trait:'黄色い羽の帯（仮）'},
-      {id:'kohaku',  name:'こはく',   species:'ホオジロ',     tex:1, need:5, spot:3, trait:'ひと筆の声（仮）'},
-      {id:'shigi',   name:'しぎ',     species:'イソシギ',     tex:0, need:4, spot:5, trait:'岸をつたう（仮）'},
+      {id:'isora',   name:'いそら',   species:'イソヒヨドリ', tex:3, need:5, spot:2, trait:'磯の青'},   // name: the user's (10/20)
+      {id:'nagisa',  name:'なぎさ',   species:'ハクセキレイ', tex:0, need:3, spot:0, trait:'波打ちぎわを歩く'},
+      {id:'hayate',  name:'はやて',   species:'ツバメ',       tex:2, need:6, spot:4, trait:'風を切る'},
+      {id:'hiwa',    name:'ひわ',     species:'カワラヒワ',   tex:1, need:4, spot:1, trait:'黄色い羽の帯'},
+      {id:'kohaku',  name:'こはく',   species:'ホオジロ',     tex:1, need:5, spot:3, trait:'ひと筆の声'},
+      {id:'shigi',   name:'しぎ',     species:'イソシギ',     tex:0, need:4, spot:5, trait:'岸をつたう'},
       {id:'jobiko',  name:'じょびこ', species:'ジョウビタキ', tex:2, need:5, spot:8, trait:'尾をふるわせる', size:.96},   // from the mountain (10/20, user)
     ],
-    reserve:{id:'nobi', name:'のび', species:'ノビタキ', tex:2, need:4, trait:'草の穂先に立つ（仮）', reserve:true},
+    reserve:{id:'nobi', name:'のび', species:'ノビタキ', tex:2, need:4, trait:'草の穂先に立つ', reserve:true},
     rareSpot:6,
     // (10/20: set aside, then back the same day: the author will reshape the bird model a little for them)
     rares:[
-      {id:'hisui',   name:'ひすい',   species:'カワセミ',     tex:'rare2', need:5, trait:'水辺の宝石（仮）', rare:true, glow:[170,230,225], glowHex:0x8fe0d8, tint:0xd8f4f0},
-      {id:'akane',   name:'あかね',   species:'アカショウビン', tex:'rare', need:5, trait:'嵐の夜の赤（仮）', rare:true, glow:[255,190,160], glowHex:0xffa888, tint:0xffe2d6, spotIdx:7}
+      {id:'hisui',   name:'ひすい',   species:'カワセミ',     tex:'rare2', need:5, trait:'水辺の宝石', rare:true, glow:[170,230,225], glowHex:0x8fe0d8, tint:0xd8f4f0},
+      {id:'akane',   name:'あかね',   species:'アカショウビン', tex:'rare', need:5, trait:'嵐の夜の赤', rare:true, glow:[255,190,160], glowHex:0xffa888, tint:0xffe2d6, spotIdx:7}
     ],
   },  // the star night's birds (10/21, user: from 文鳥, キンカチョウ, カナリア, セキセイ, オカメ, コザクラ, サザナミ, マメルリハ, ウロコ,
   // シロハラ, アキクサ, as many as needed, Claude's pick. names and traits 仮): little birds kept at home, lost on the stars.
   // オカメ waits for the bird model with a crest (v2). textures tex_bird_31.. by id, the same UV as the others
   star:{
     mates:[
-      {id:'mochi',  name:'もち',   species:'文鳥',         tex:0, need:3, spot:0, trait:'白い頬と赤いくちばし（仮）', size:.92},
-      {id:'remon',  name:'れもん', species:'カナリア',     tex:4, need:4, spot:1, trait:'よく通る歌声（仮）', size:.9},
-      {id:'piko',   name:'ぴこ',   species:'セキセイインコ', tex:3, need:3, spot:2, trait:'おしゃべり（仮）'},
-      {id:'mikan',  name:'みかん', species:'キンカチョウ', tex:1, need:5, spot:3, trait:'橙のほっぺ（仮）', size:.85},
-      {id:'sakura', name:'さくら', species:'コザクラインコ', tex:1, need:5, spot:4, trait:'仲よしの相手を探している（仮）'},
-      {id:'nami',   name:'なみ',   species:'サザナミインコ', tex:3, need:4, spot:5, trait:'さざ波もよう（仮）'},
-      {id:'mame',   name:'まめ',   species:'マメルリハ',   tex:2, need:6, spot:8, trait:'小さな青い羽（仮）', size:.85},
+      {id:'mochi',  name:'もち',   species:'文鳥',         tex:0, need:3, spot:0, trait:'白い頬と赤いくちばし', size:.92},
+      {id:'remon',  name:'れもん', species:'カナリア',     tex:4, need:4, spot:1, trait:'よく通る歌声', size:.9},
+      {id:'piko',   name:'ぴこ',   species:'セキセイインコ', tex:3, need:3, spot:2, trait:'おしゃべり'},
+      {id:'mikan',  name:'みかん', species:'キンカチョウ', tex:1, need:5, spot:3, trait:'橙のほっぺ', size:.85},
+      {id:'sakura', name:'さくら', species:'コザクラインコ', tex:1, need:5, spot:4, trait:'仲よしの相手を探している'},
+      {id:'nami',   name:'なみ',   species:'サザナミインコ', tex:3, need:4, spot:5, trait:'さざ波もよう'},
+      {id:'mame',   name:'まめ',   species:'マメルリハ',   tex:2, need:6, spot:8, trait:'小さな青い羽', size:.85},
     ],
-    reserve:{id:'kururu', name:'くるる', species:'ウロコインコ', tex:2, need:4, trait:'うろこ模様の胸（仮）', size:1.04, reserve:true},
+    reserve:{id:'kururu', name:'くるる', species:'ウロコインコ', tex:2, need:4, trait:'うろこ模様の胸', size:1.04, reserve:true},
     rareSpot:6,
     rares:[
-      {id:'akebono', name:'あけぼの', species:'アキクサインコ', tex:'rare',  need:5, trait:'夜明けの色（仮）', rare:true, glow:[255,200,220], glowHex:0xffb8d4, tint:0xffe4ee, size:.92},
-      {id:'yukimi',  name:'ゆきみ',   species:'シロハラインコ', tex:'rare2', need:5, trait:'白いおなか（仮）', rare:true, glow:[255,240,200], glowHex:0xffe6a8, tint:0xfff4dc, size:1.05, spotIdx:7},
+      {id:'akebono', name:'あけぼの', species:'アキクサインコ', tex:'rare',  need:5, trait:'夜明けの色', rare:true, glow:[255,200,220], glowHex:0xffb8d4, tint:0xffe4ee, size:.92},
+      {id:'yukimi',  name:'ゆきみ',   species:'シロハラインコ', tex:'rare2', need:5, trait:'白いおなか', rare:true, glow:[255,240,200], glowHex:0xffe6a8, tint:0xfff4dc, size:1.05, spotIdx:7},
     ],
     // the big parrots (stage 3, in the hawks' place, user 10/22; names and traits 仮): flying their loops singing (S.bigs), called
     // along with a few songs (need). tinted over the first skin until tex_bird_41.. come
     bigs:[
-      {id:'nadeshiko', name:'なでしこ', species:'モモイロインコ', tex:'big', tint:0xf2b6c2, need:3, size:1.7, big:true, trait:'夜明けの色の胸（仮）'},
-      {id:'yuzu',      name:'ゆず',     species:'キバタン',       tex:'big', tint:0xf6f3e8, need:3, size:1.9, big:true, trait:'黄色い冠羽（仮）'},
-      {id:'kanata',    name:'かなた',   species:'コンゴウインコ', tex:'big', tint:0x7aa8e0, need:4, size:2.2, big:true, trait:'空色と金の大きな翼（仮）'},
+      {id:'nadeshiko', name:'なでしこ', species:'モモイロインコ', tex:'big', tint:0xf2b6c2, need:3, size:1.7, big:true, trait:'夜明けの色の胸'},
+      {id:'yuzu',      name:'ゆず',     species:'キバタン',       tex:'big', tint:0xf6f3e8, need:3, size:1.9, big:true, trait:'黄色い冠羽'},
+      {id:'kanata',    name:'かなた',   species:'コンゴウインコ', tex:'big', tint:0x7aa8e0, need:4, size:2.2, big:true, trait:'空色と金の大きな翼'},
     ],
   },
   // the flower field (stage 2, 10/23; user: スズメ, カラス, ミサゴ, ヒバリ; names, traits and lines 仮). they live there, each in its
@@ -8488,29 +8491,29 @@ const BIRDS = {
   flower:{
     mates:[], reserve:null, rares:[],
     residents:[
-      {id:'chun',   name:'ちゅん', species:'スズメ',         tex:'flw', tint:0xa47a52, size:.9,  resident:'ground', tree:true, at:[300, 2205], trait:'花畑のにぎやかな子（仮）',
+      {id:'chun',   name:'ちゅん', species:'スズメ',         tex:'flw', tint:0xa47a52, size:.9,  resident:'ground', tree:true, at:[300, 2205], trait:'花畑のにぎやかな子',
        lines:['ちゅん！　花畑はひろいでしょ。好きなだけ遊んでいってね', '花のあいだに降りると、みんなの顔がよく見えるよ']},
-      {id:'sumi',   name:'すみ',   species:'ハシボソガラス', tex:'flw', tint:0x2c2c36, size:1.45, resident:'ground', at:[131, 2236], trait:'丘のてっぺんの見張り番（仮）',
+      {id:'sumi',   name:'すみ',   species:'ハシボソガラス', tex:'flw', tint:0x2c2c36, size:1.45, resident:'ground', at:[131, 2236], trait:'丘のてっぺんの見張り番',
        lines:['…カァ。この丘のてっぺんからは、峠ごしに町が見える', '湖の上の大きな鳥は、魚をとるのがうまい']},
-      {id:'nagi',   name:'なぎ',   species:'ミサゴ',         tex:'flw', tint:0xe6ded0, size:1.9, resident:'osprey', at:[380, 2620], trait:'湖の狩人（仮）',
+      {id:'nagi',   name:'なぎ',   species:'ミサゴ',         tex:'flw', tint:0xe6ded0, size:1.9, resident:'osprey', at:[380, 2620], trait:'湖の狩人',
        lines:['湖の魚は、朝がいちばんよく跳ねる', '狩りはいつもうまくいくとは限らない。それでも飛びこむんだ']},
-      {id:'utane',  name:'うたね', species:'ヒバリ',         tex:'flw', tint:0xb3916a, size:.95, resident:'lark', top:true, glowAir:true, glow:0xfff0c0, at:[40, 2420], trait:'空の高いところで歌う（仮）',
+      {id:'utane',  name:'うたね', species:'ヒバリ',         tex:'flw', tint:0xb3916a, size:.95, resident:'lark', top:true, glowAir:true, glow:0xfff0c0, at:[40, 2420], trait:'空の高いところで歌う',
        lines:['ほら、空のずっと上まで歌が届くよ', '高く上がると、花畑の模様がよく見えるんだ']},
       // (10/23, user) each with a call of its own, set far apart so the two are never heard at once (~1 km): the サンコウチョウ at the
       // ridge's wood (a bird of dark woods), the カッコウ over the lake on the far shore. each on a tree of its own (loneTrees)
       // (10/23, user: hard to find on its tree, and too loud) みつほ flies round in the sky over the hollow between the pass's mouth,
       // sumi's knoll and ちゅん's hill, glowing (loop: its middle, how wide, how high over the land, how fast)
-      {id:'sankou', name:'みつほ', species:'サンコウチョウ', tex:'flw', tint:0x45384a, size:.95, resident:'flyer', at:[215, 2105], loop:{r:45, h:30, v:7}, glow:0x9fe0ff, trait:'月と日と星を歌う（仮）',
+      {id:'sankou', name:'みつほ', species:'サンコウチョウ', tex:'flw', tint:0x45384a, size:.95, resident:'flyer', at:[215, 2105], loop:{r:45, h:30, v:7}, glow:0x9fe0ff, trait:'月と日と星を歌う',
        lines:['ツキヒホシ、ホイホイホイ。…月と日と星、三つの光を歌うんだ', '光る鳥が、海の上を渡っていくって聞いたよ']},
-      {id:'kakko',  name:'こだま', species:'カッコウ',     tex:'flw', tint:0x8c9198, size:1.2, resident:'ground', tree:true, at:[420, 2855], trait:'湖の向こうで鳴く（仮）',
+      {id:'kakko',  name:'こだま', species:'カッコウ',     tex:'flw', tint:0x8c9198, size:1.2, resident:'ground', tree:true, at:[420, 2855], trait:'湖の向こうで鳴く',
        lines:['カッコウ。…湖の向こうからは、花畑がまるごと見える', '雨あがりの空を見上げるのが好きなんだ']},
       // (11/12, user) side by side on the great tree on sumi's knoll (on its crown, over its middle: 11/15, user: at its edge, 11 m off the middle, they looked afloat. measured: the crown's middle 150.9, 2250.5), singing to each other now and then (duet): the author's own bird
       // (丘芽鳥, made up: the author as a bird) and a cockatiel. sung to, each goes in the book and can lead. names, colours and
       // lines 仮; the cockatiel's part to come (an accessory shop for the feathers, the user's idea: not decided)
       {id:'okame',  name:'丘芽鳥', species:'', tex:'flw', tint:0xf2d6cc, size:1.0, resident:'ground', tree:true, at:[150.4, 2251.4],   // (a made-up bird: no species, user 11/15)
-        duet:'kuu', trait:'作者の分身（仮）',
+        duet:'kuu', trait:'作者の分身',
        lines:['遊んでくれてありがとう！　鳥になって飛んでみたいと思ってたんだ！', 'この花の園は、いちばん最後に描いた場所なんだ', 'ピーちゃんといると幸せなんだ']},
-      {id:'kuu',    name:'ピーちゃん', species:'オカメインコ', tex:'flw', tint:0xd8d2c0, size:1.0, resident:'ground', tree:true, at:[151.6, 2249.4], trait:'歌が大好き（仮）',
+      {id:'kuu',    name:'ピーちゃん', species:'オカメインコ', tex:'flw', tint:0xd8d2c0, size:1.0, resident:'ground', tree:true, at:[151.6, 2249.4], trait:'歌が大好き',
        lines:['ピュイ！　いっしょに歌おう', '口笛みたいな歌なら、だれにも負けないよ']},
     ],
   },
@@ -8617,6 +8620,9 @@ const CALLS = {
   // told from the lost birds by ear. モモイロ climbs sweetly, キバタン calls and answers itself, コンゴウ is long and deep
   'モモイロインコ':{len:1.4, syl:[{at:0, step:0, d:.34, g0:.94, gt:.06, g1:1.02}, {at:.42, step:1, d:.3, g0:.97, gt:.04}, {at:.82, step:2, d:.5, g0:1.0, gt:.05, g1:.97}]},
   'キバタン':{len:1.5, syl:[{at:0, step:0, d:.55, g0:.9, gt:.12, g1:1.04}, {at:.72, step:-1, d:.62, g0:1.05, gt:.08, g1:.95, v:.9}]},
+  /* (12/20) her voices only (REC_SRC): no drawn call. an entry here makes the bird sing it while it waits; len becomes the voice's own */
+  'ジョウビタキ':{len:1, syl:[]},
+  'スズメ':{len:1, syl:[]},
   'コンゴウインコ':{len:2.3, syl:[{at:0, step:-2, d:.7, g0:.92, gt:.15}, {at:.86, step:0, d:.45, g0:.96, gt:.06, v:.9}, {at:1.42, step:2, d:.82, g0:1.0, gt:.06, g1:.96}]},
 };
 function voiceCents(def){ let h=0; for(const c of (def.id||'')) h=(h*31+c.charCodeAt(0))%997; return (h%61)-30; }
@@ -11333,7 +11339,7 @@ const fpsTap = ()=>{
 const fpsTag = ()=>{ const sh = stage.storm && stage.storm.seaSheet; return sh ? (sh.visible ? '　波あり' : '　波なし') : ''; };
 if(DEV_OPEN) $('mateBadge').addEventListener('pointerdown', fpsTap);
 
-/* ============ the camera (10/22, user; the spec: docs/handoff.md 4.6) ============
+/* ============ the camera (10/22, user; the spec: docs/spec/photo.md) ============
    in the photo mode a double tap takes the picture as the screen shows it (no button on it: it would be in the way), with a
    flash and a click. it goes into the album (IndexedDB) with a note of what was in it at that moment: the day, the lead, the
    flock, each bird in sight (what it was doing, how big, facing us or not), and where (over water and how high, inside the
@@ -11621,7 +11627,7 @@ function paintBest(def){
   });
 }
 
-/* ============ the prologue (はじまりのプロローグ, docs/handoff.md): the first play only, before the title ============
+/* ============ the prologue (はじまりのプロローグ, docs/spec/prologue.md): the first play only, before the title ============
    stage 1 (11/14): the field shown first (where the journey ends: the knoll's great tree), そら waking on the sea's start rock
    (「眠ってしまったようだ。」), only 「はばたく」 lit, a short free flight, then the title over the view and the title screen.
    the flight behind しるべ, the bird on the branch, the water and the flock far off come in the next stages (they go in
