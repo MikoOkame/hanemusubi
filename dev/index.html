@@ -7265,10 +7265,21 @@ function beginDay(holdMsg){
   $('gate').classList.add('away');
   const atDiary = startAtDiary;
   reset();
+  startWithMidori();
   placeDiary();
   if(!atDiary && !holdMsg) showStartMsg();   // (by the diary, past the ridge: the day's first word would be out of place)
   $('bBook').style.display = curStage === 'flower' ? '' : 'none';
   return atDiary;
+}
+/* (12/20, user: she joined in the prologue, so the sea begins with her in the flock. 1 / 6, five to find) by the player, at
+   the start, landing in the ring round it like any of the flock */
+function startWithMidori(){
+  if(curStage !== 'sea') return;
+  const m = mates.find(x=>x.def.id === 'midori'); if(!m || flock.includes(m)) return;
+  m.g.position.set(bird.position.x - Math.sin(heading)*2, bird.position.y + 1.2, bird.position.z - Math.cos(heading)*2);
+  m.g.visible = true; m.state = 'follow'; m.vel.set(0, 0, 0); if(m.halo) m.halo.visible = false;
+  flock.push(m); m.play('hover', .1);
+  updateMateHud();
 }
 /* a day begins with its name (12/20, user: after the prologue, on 次の渡りへ, and from the title's days). under: what is put away
    once the screen is white (the prologue, the day before). the sound woken in the tap that asked for it (iOS) */
