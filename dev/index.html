@@ -2,9 +2,9 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>羽結び -HaneMusubi-</title>
+<meta name="robots" content="noindex,nofollow">
 <link rel="apple-touch-icon" sizes="180x180" href="../play/apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="../play/icon-192.png">
 <link rel="icon" type="image/png" sizes="512x512" href="../play/icon-512.png">
@@ -8496,14 +8496,15 @@ const BIRDS = {
     mates:[
       {id:'wakaba', name:'わかば', species:'メジロ',     tex:4, need:3, spot:0, trait:'目のまわりが白い'},
       {id:'kuri',   name:'くり',   species:'ヤマガラ',   tex:1, need:4, spot:2, trait:'木の実をためこむ'},
-      {id:'nekuta', name:'ねくた', species:'シジュウカラ', tex:0, need:3, spot:1, trait:'黒いネクタイ'},
+      // 12/24 (user): the エナガ in ねくた's place, who becomes the reserve (three tits on one mountain looked alike). it was コガラ till then
+      {id:'temari', name:'てまり', species:'エナガ', tex:0, need:3, spot:1, trait:'しっぽが長い', size:.85},
       {id:'fue',    name:'ふえ',   species:'ウソ',       tex:2, need:6, spot:5, trait:'口笛のような声'},
       {id:'hinata', name:'ひなた', species:'キビタキ',   tex:3, need:5, spot:3, trait:'日なたの色'},
       // 10/20 (user): ジョウビタキ went to the storm (a bird of open ground, not of the mountain's woods); in its place the
       // ウグイス, in a bush (a bird of the thickets, heard more than seen). name and trait 仮
       {id:'uguisu', name:'うぐいす', species:'ウグイス',   tex:2, need:5, spot:4, trait:'藪の中で鳴く', size:.95},
     ],
-    reserve:{id:'temari', name:'てまり', species:'コガラ', tex:0, need:4, trait:'小さな黒い帽子', size:.95, reserve:true},
+    reserve:{id:'nekuta', name:'ねくた', species:'シジュウカラ', tex:0, need:4, trait:'黒いネクタイ', reserve:true},
     rareSpot:6,
     rares:[
       {id:'ruri',     name:'るり',     species:'ルリビタキ',   tex:'rare2', need:5, trait:'青い光', rare:true, glow:[190,215,255], glowHex:0x9fc2ff, tint:0xdce9ff},
