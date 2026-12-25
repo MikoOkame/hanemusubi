@@ -7115,8 +7115,36 @@ function wornGeo(def){
   }
   return g;
 }
-const EYE_MAT = new THREE.MeshStandardMaterial({color:0xffffff, metalness:0, roughness:.9, alphaTest:.5});   // (one for every bird; no watercolour on the eyes: model_specs 8.4)
-glowBird(EYE_MAT, false);
+// the eyes: one material for each look, a cell of the author's sheet (4 x 4, model_specs 8.4), shared by every bird; a look is
+// changed by handing a bird's eye mesh another of them. no watercolour on the eyes
+const EYES = {};
+for(const [k, col, row] of [['open', 0, 0], ['half', 1, 0], ['shut', 2, 0]]){
+  const m = EYES[k] = new THREE.MeshStandardMaterial({color:0xffffff, metalness:0, roughness:.9, alphaTest:.5});
+  m.userData.cell = [col/4, row/4]; glowBird(m, false);
+}
+function eyeSheet(img){
+  for(const k in EYES){ const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    t.offset.set(...EYES[k].userData.cell); t.needsUpdate = true; EYES[k].map = t; EYES[k].needsUpdate = true; }
+}
+/* blinking (12/25, user): the times are layered-bloom's (its birds first blink 1-4 s in, then every 2-6 s, shut .13 s), with the
+   half-shut eye she drew for it a moment on either side. called beside every bird's mixer.update, so it stops with time.
+   as: a look held instead ('shut': asleep), null to blink */
+const BLINK = {first:[1, 4], every:[2, 6], shut:.13, half:.035}, blinks = new WeakMap();
+const between = ([a, b])=>a + Math.random()*(b - a);
+function blink(root, dt, as=null){
+  if(!birdParts || !root) return;
+  let b = blinks.get(root);
+  if(!b){ b = {eye:null, next:between(BLINK.first), left:0}; root.traverse(o=>{ if(o.userData.eye) b.eye = o; }); blinks.set(root, b); }
+  if(!b.eye) return;
+  let look = as;
+  if(as){ b.left = 0; b.next = between(BLINK.first); }
+  else {
+    b.next -= dt; if(b.left > 0) b.left -= dt;
+    if(b.next <= 0){ b.left = BLINK.shut + BLINK.half*2; b.next = between(BLINK.every); }
+    look = b.left <= 0 ? 'open' : b.left > BLINK.shut + BLINK.half || b.left <= BLINK.half ? 'half' : 'shut';
+  }
+  b.eye.material = EYES[look];
+}
 // a loaded model: its parts put away, one mesh left to wear them, and the eyes
 function takeParts(root){
   birdParts = null;
@@ -7125,7 +7153,7 @@ function takeParts(root){
   birdParts = {geo:{}, worn:new Map(), rest:null, span:1};
   const body = parts.find(o=>o.name === 'body_01');
   for(const o of parts){
-    if(/^eye_/i.test(o.name)){ o.material = EYE_MAT; o.userData.eye = true; if(o !== body) o.bind(body.skeleton, o.bindMatrix); continue; }
+    if(/^eye_/i.test(o.name)){ o.material = EYES.open; o.userData.eye = true; if(o !== body) o.bind(body.skeleton, o.bindMatrix); continue; }
     birdParts.geo[o.name] = o.geometry; if(o !== body) o.removeFromParent();
   }
   body.name = 'bird'; birdParts.rest = skeletonClone(root); wearParts(root, null);
@@ -7142,7 +7170,7 @@ function birdClone(def){
   const m = skeletonClone(gltfSrc.scene);
   if(birdParts){
     wearParts(m, def); const b = m.getObjectByName('bird');
-    m.traverse(o=>{ if(o.isSkinnedMesh && o !== b) o.bind(b.skeleton, o.bindMatrix); });
+    m.traverse(o=>{ if(o.isSkinnedMesh && o !== b) o.bind(b.skeleton, o.bindMatrix); if(o.userData.eye) o.material = EYES.open; });   // (the player's may be shut just now)
   }
   return m;
 }
@@ -9024,7 +9052,7 @@ class Mate {
     this.tilt.rotation.z = this.roll*.7;
   }
   update(dt, now){
-    this.mixer.update(dt);
+    this.mixer.update(dt); blink(this.model, dt);
     // answers fall due
     for(let i=this.echoes.length-1;i>=0;i--){
       if(now >= this.echoes[i].at){
@@ -9400,7 +9428,7 @@ class Resident extends Mate {
   }
   update(dt, now){
     if(this.state !== 'res') return super.update(dt, now);
-    this.mixer.update(dt);
+    this.mixer.update(dt); blink(this.model, dt);
     for(let i=this.echoes.length-1;i>=0;i--) if(now >= this.echoes[i].at){ const e = this.echoes.splice(i, 1)[0]; this.voice(e.m, 1); if(this.onGround){ this.play('sing', .2); this.singUntil = now + 1.3; } }
     const P = bird.position, k = this.def.resident;
     if(this.halo2 && this.def.glowAir) this.halo2.visible = !this.onGround;
@@ -9594,7 +9622,7 @@ class BigBird extends Mate {
     this.beacon.visible = this.state === 'roam' && this.g.visible;
     if(this.beacon.visible){ glowAt(this, this.beacon.position); this.beacon.material.opacity = .55 + .25*Math.sin(now*1.8 + this.loop.r); }
     if(this.state === 'finale' || this.state === 'window') return super.update(dt, now);
-    this.mixer.update(dt);
+    this.mixer.update(dt); blink(this.model, dt);
     for(let i=this.echoes.length-1;i>=0;i--) if(now >= this.echoes[i].at){ const e = this.echoes.splice(i, 1)[0]; this.voice(e.m, 1); }
     const P = bird.position, L = this.loop;
     if(this.state === 'roam'){
@@ -9778,7 +9806,7 @@ class Hawk {
     scaredUntil = Math.max(scaredUntil, clock.elapsedTime + 5);
   }
   update(dt, now){
-    this.mixer.update(dt);
+    this.mixer.update(dt); blink(this.model, dt);
     const P = bird.position, H = stage.hawks;
     // the storm (10/23, user: a gust and a hawk took two at once): a hunt never runs into a blow. once the wind starts to rise
     // the hawk turns back
@@ -10375,7 +10403,7 @@ const grand = (()=>{
       }
       // the far ones: their wings every third frame
       const far = m.g.position.distanceToSquared(camera.position) > 60*60;
-      if(made.includes(m) && (!far || frame % 3 === b.i % 3)){ m.mixer.update(far ? dt*3 : dt); if(m.headAt) m.aimHead(m.headAt, m.headK || 0); }
+      if(made.includes(m) && (!far || frame % 3 === b.i % 3)){ m.mixer.update(far ? dt*3 : dt); blink(m.model, far ? dt*3 : dt); if(m.headAt) m.aimHead(m.headAt, m.headK || 0); }
       // (11/14, user: it glowed far too much: みつほ's own 14 m glow (halo2) stood in the middle of them all. off here; the rare
       // ones' light fainter)
       if(m.halo2) m.halo2.visible = false;
@@ -11290,7 +11318,7 @@ $('zYes').addEventListener('click', ()=>{
 const Z_PAINT_SUN = new THREE.Vector3(-.45, .7, .55).normalize();
 function zTick(dt){
   if(!zCaseOpen || !zr) return;
-  if(zMixer) zMixer.update(dt);
+  if(zMixer){ zMixer.update(dt); blink(zHolder, dt); }
   if(zWait>0){ zWait -= dt; if(zWait<=0 && zSeq) zStepTo(0); }
   if(zSpin) zStage.rotation.y += .35*dt;
   zFrame(zcam.aspect*100, 100, zOrbit, zElev, zBase*zZoom);
@@ -11418,7 +11446,7 @@ const Rec = (()=>{
   // one frame of the scene. returns true when it has run its length
   function step(dt){
     t += dt; if(!live) clock.elapsedTime += dt;
-    mixer.update(dt);
+    mixer.update(dt); blink(model, dt);
     if(sc.fly) pose(t);
     else { bird.rotation.set(0,0,0); bird.rotateY(heading); tilt.rotation.z = 0; }
     while(sc.sings && singI < sc.sings.length && sc.sings[singI] <= t - dt + 1e-6){ singCool = 0; sing(); singI++; }
@@ -11992,7 +12020,7 @@ const Prologue = (()=>{
     G.pitch += (THREE.MathUtils.clamp(G.vel.y*.05, -.4, .4) - G.pitch)*Math.min(1, 3*dt);
     G.g.rotation.set(0, 0, 0); G.g.rotateY(G.heading); G.g.rotateX(-G.pitch); G.tilt.rotation.z = G.roll*.7;
     G.play(G.vel.y > 1.2 || G.vel.lengthSq() > 18*18 ? 'flying' : 'glide', .3);
-    G.mixer.update(dt);
+    G.mixer.update(dt); blink(G.model, dt);
     if(G.halo){ G.halo.visible = true; glowAt(G, G.halo.position); G.halo.material.opacity = .32*glowDim;
       G.halo.scale.setScalar(Math.max(G.haloSc, camera.position.distanceTo(G.halo.position)*HALO_MIN.k)); }
   }
@@ -12425,7 +12453,10 @@ const Prologue = (()=>{
     }
     else $('proGate').classList.add('ready');
   }
-  return {start, step, finish, loaded,
+  // asleep: the eyes shut; getting up, half open for a moment (12/25, user)
+  const WAKE_HALF = .45;
+  const eyes = ()=>!on || (ph !== 'est' && ph !== 'wake') ? null : done.upAt === undefined ? 'shut' : t - done.upAt < WAKE_HALF ? 'half' : null;
+  return {start, step, finish, loaded, get eyes(){ return eyes(); },
     get on(){ return on; }, get phase(){ return ph; }, get t(){ return t; }, TREE, get nest(){ return nest; }, get guide(){ return guide; }, get course(){ return course; }, get s3(){ return s3; }, get far(){ return far; }};
 })();
 
@@ -12442,6 +12473,7 @@ renderer.setAnimationLoop(()=>{
     if(head) head.quaternion.copy(headClip);
     mixer.update(dt);
     if(finale && finale.win) winStep(dt); else if(!Prologue.step(dt)) flight(dt);   // (the prologue's own shots: no flight under them)
+    blink(model, dt, Prologue.eyes);
     mateTick(dt);
   } else Sound.wind(0);                                  // (time stopped: the roar doesn't hang on)
   if(photo){ photoCam(); if(stage.camTick) stage.camTick(camera); }
@@ -12473,7 +12505,7 @@ const BUILTIN_BIRD = {glb:'Z2xURgIAAAAQWg0ArAUFAEpTT057ImFzc2V0Ijp7InZlcnNpb24iO
 (function loadBuiltinBird(){
   const toFile = (b64, name, type)=>{ const u = Uint8Array.from(atob(b64), c=>c.charCodeAt(0)); return new File([u], name, {type}); };
   ingest(toFile(BUILTIN_BIRD.glb, 'Bird_02.glb', 'model/gltf-binary'));
-  { const img = new Image(); img.onload = ()=>{ const t = new THREE.Texture(img); t.flipY = false; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; t.needsUpdate = true; EYE_MAT.map = t; EYE_MAT.needsUpdate = true; }; img.src = 'data:image/png;base64,' + BUILTIN_BIRD.eye; }
+  { const img = new Image(); img.onload = ()=>{ eyeSheet(img); }; img.src = 'data:image/png;base64,' + BUILTIN_BIRD.eye; }
   const files = Object.entries(BUILTIN_BIRD.tex).map(([n,b])=>toFile(b, n, 'image/jpeg'));
   loadSkins(files).then(()=>{ const m = $('loadMsg'); if(m) m.style.display = 'none'; Prologue.loaded(); });
 })();
