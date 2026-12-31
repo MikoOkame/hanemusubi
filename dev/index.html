@@ -1348,9 +1348,9 @@ function cloudPictures(){
    perspective, the heaped clouds from the strip, lit from the sun's side and at a low sun from beneath. all of it out of the day's own
    three colours (top, bottom, glow), so whatever changes those (the dawn, the storm's night) changes the clouds with them.
    S.sky: {thin, heap: how much of each cloud; disc: the sun itself, how clear; pale: how white their lit side; glow: how strong the sun's; turn: which part of the strip
-   (0..1 of a turn); up: how much taller (1: as painted); shade: how deep their shade}. skyCol(d): the sky's colour that way, for
+   (0..1 of a turn); up: how much taller (1: as painted); shade: how deep their shade; deck: a low ceiling of cloud over a break at the horizon (the storm)}. skyCol(d): the sky's colour that way, for
    whatever else has to match it (the flower field's far ridges, its lake)) */
-const SKY_GLSL = `uniform vec3 uTop, uBot, uGlow, uSun; uniform sampler2D uSkyN, uSkyC; uniform float uSkyT; uniform vec4 uSkyK, uSkyJ;
+const SKY_GLSL = `uniform vec3 uTop, uBot, uGlow, uSun; uniform sampler2D uSkyN, uSkyC; uniform float uSkyT; uniform vec4 uSkyK, uSkyJ, uSkyD, uSkyF;
 vec4 skyN(vec2 p){ return textureLod(uSkyN, p, 0.); }   // (no mip levels: they would show a seam where the bearing jumps, due south)
 vec3 skyWash(vec3 d){
   float h = max(d.y, 0.), g = smoothstep(0., .5, pow(h, .8)), s = max(dot(d, uSun), 0.);
@@ -1377,24 +1377,42 @@ vec3 skyCol(vec3 d){
     vec3 cc = mix(sha, lit, li); cc = mix(cc, c, smoothstep(7., 0., el)*.5 + .10*K.a);         // (the haze over the far ones and at their feet)
     c = mix(c, cc, al);
   }
+  // a low ceiling of cloud (S.sky.deck: the storm): torn along its lower edge over a break of light at the horizon, the rolls of its belly lit from there; rain hanging from it far off
+  if(uSkyD.x > .001){
+    vec2 q = d.xz/(h + .11), m = vec2(.10, .99)*uSkyD.z, sx = normalize(uSun.xz + 1e-4); vec4 a = skyN(q*vec2(.052, .070) + m), b = skyN(q*vec2(.15, .20) + a.rg*.20 + m*1.6);
+    float n = a.r*.60 + b.r*.40, n2 = skyN((q + sx*.55)*vec2(.052, .070) + m).r*.60 + skyN((q + sx*.22)*vec2(.15, .20) + a.rg*.20 + m*1.6).r*.40, rel = clamp((n - n2)*4., -1., 1.);
+    vec4 w = skyN(vec2(az*7. + uSkyD.z*.25, el*.055 + .2)), w2 = skyN(vec2(az*19. - uSkyD.z*.2, el*.16 + .5)); float nr = smoothstep(uSkyD.y*.8, .34, h);
+    float e = uSkyD.y*(1. + 1.5*(w.r - .5)), al = smoothstep(-.035, .05 + .03*w2.a, h - e + (w2.r - .5)*.085)*uSkyD.x, s = max(dot(normalize(d.xz + 1e-4), sx), 0.);
+    vec3 dk = mix(uTop, uBot, .04)*.60, md = mix(uTop, uBot, .30)*.90, cc = mix(md, dk, mix(.45 + .5*(w.g - .5), smoothstep(.36, .62, n), nr));
+    cc += mix(uBot, uGlow, .35 + .65*s*s)*max(rel, 0.)*(.14 + .5*exp(-h*7.))*nr; cc *= 1. + .22*min(rel, 0.)*nr;
+    cc = mix(cc, mix(uBot, uGlow, s*s)*.86, .34*(1. - smoothstep(.0, .09, h - e)));                      // (lit along its torn edge)
+    c = mix(c, cc, al);
+    float cu = smoothstep(.45, .68, skyN(vec2(az*4. + uSkyD.z*.12, .71)).r), st = skyN(vec2(az*26. + el*.045, el*.006 + .3)).g*.65 + skyN(vec2(az*70. + el*.12, el*.010 + .7)).g*.35;
+    c = mix(c, mix(dk, md, .7)*1.08, cu*(.55 + .75*(st - .4))*smoothstep(e*2., e*.25, h)*uSkyD.w);
+  }
+  // lightning inside it: the cloud round one place lit through
+  if(uSkyF.w > .002){ float q = 1. - dot(d, uSkyF.xyz); c += vec3(.80, .84, 1.)*uSkyF.w*(.75*exp(-q*46.) + .20*exp(-q*7.))*(.45 + .9*skyN(d.xz/(h + .11)*vec2(.15, .20)).r); }
   return c*(.972 + .052*skyN(vec2(az*4., el*.018 + .4)).r);                                    // the wash uneven on the paper
 }`;
+const SKY_U = ['uTop', 'uBot', 'uGlow', 'uSun', 'uSkyN', 'uSkyC', 'uSkyT', 'uSkyK', 'uSkyJ', 'uSkyD', 'uSkyF'];   // (what skyCol reads: whatever paints with it shares the sky's own)
 const SKY_DEF = {thin:.6, heap:.8, pale:.5, glow:1, turn:0, up:1, shade:1};
 function skyUniforms(S, sunDir){
   const K = Object.assign({}, SKY_DEF, S.sky);
   return {uTop:{value:srgb(S.skyTop)}, uBot:{value:srgb(S.skyBottom)}, uGlow:{value:srgb(S.glow)}, uSun:{value:sunDir}, uSkyN:{value:PAINT_NOISE}, uSkyC:{value:skyClouds()}, uSkyT:{value:0},
-    uSkyK:{value:new THREE.Vector4(K.thin, K.heap, K.disc || 0, K.glow)}, uSkyJ:{value:new THREE.Vector4(K.pale, K.turn, K.up, K.shade)}};
+    uSkyK:{value:new THREE.Vector4(K.thin, K.heap, K.disc || 0, K.glow)}, uSkyJ:{value:new THREE.Vector4(K.pale, K.turn, K.up, K.shade)},
+    uSkyD:{value:new THREE.Vector4(...(K.deck ? [K.deck[0], K.deck[1], 0, K.deck[2]] : [0, .13, 0, 0]))}, uSkyF:{value:new THREE.Vector4(0, 1, 0, 0)}};   // (deck: how much, how high the break under it (sine of the height), how much rain; z: how far it has blown)
 }
 /* the light on the water (S.glint, 2027/01/01): the paint of a thin sheet lying over the sea, a river or a lake (whose shader is untouched): the sky and its clouds in the water, more
    the flatter one looks along it, and the low sun's road of glints broken up by small waves. G: {k: how much sky looking along it, down: looking straight down, sun: the road,
    shore: the colour of the land round it, where the sky doesn't reach down to it}. shal: the chart of the shallows (t, its corner o, its side l). uFade: 0 none of it */
 function waterSky(sky, G, shal){
-  const U = {uT:{value:0}, uK:{value:new THREE.Vector3(G.down, G.k, G.sun)}, uFade:{value:1}, uShal:{value:shal ? shal.t : null}, uShore:{value:srgb(G.shore || 0)}, uRimL:G.shore !== undefined ? paintU.uPaintLight : {value:new THREE.Vector3(1, 1, 1)}};   // (the sea's day is made before the paint is)
-  for(const k of ['uTop', 'uBot', 'uGlow', 'uSun', 'uSkyN', 'uSkyC', 'uSkyT', 'uSkyK', 'uSkyJ']) U[k] = sky.material.uniforms[k];
+  const U = {uT:{value:0}, uK:{value:new THREE.Vector3(G.down, G.k, G.sun)}, uFade:{value:1}, uShal:{value:shal ? shal.t : null}, uShore:{value:srgb(G.shore || 0)}, uHole:{value:new THREE.Vector3(0, 0, 0)}, uRimL:G.shore !== undefined ? paintU.uPaintLight : {value:new THREE.Vector3(1, 1, 1)}};   // (the sea's day is made before the paint is)
+  for(const k of SKY_U) U[k] = sky.material.uniforms[k];
   return new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-8, uniforms:U,
     vertexShader:'varying vec3 vW; void main(){ vec4 p = modelMatrix*vec4(position, 1.); p.y += .04; vW = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
-    fragmentShader:'uniform float uT, uFade; uniform vec3 uK, uShore, uRimL; uniform sampler2D uShal; varying vec3 vW;\n' + SKY_GLSL + `
+    fragmentShader:'uniform float uT, uFade; uniform vec3 uK, uShore, uRimL, uHole; uniform sampler2D uShal; varying vec3 vW;\n' + SKY_GLSL + `
         void main(){
+          float hole = 1.; if(uHole.z > .5){ hole = smoothstep(330., 440., length(vW.xz - uHole.xy)); if(hole < .004) discard; }   // (none under the storm's sheet of waves, which has its own)
           vec3 v = vW - cameraPosition; float D = length(v); v /= D; vec2 w = vW.xz; float far = smoothstep(500., 1150., D);
           vec2 s = texture2D(uSkyN, w/vec2(67., 31.) + uT*vec2(.006, .013)).rg + texture2D(uSkyN, w.yx/vec2(29., 41.) - uT*vec2(.012, .007)).gr - 1.;
           vec2 s2 = texture2D(uSkyN, w/7.9 + uT*vec2(.036, -.027)).gr - .5;
@@ -1410,7 +1428,7 @@ function waterSky(sky, G, shal){
           float br = smoothstep(.36, .60, texture2D(uSkyN, q/vec2(46., 9.) + vec2(uT*.006, -uT*.014)).g);                    // (broken into long level strokes)
           float li = (road*(.20 + .42*br) + sp*gl*1.9 + road*gl*.45)*uK.z*(1. - far*.6);
 ${shal ? `          k *= 1. - .8*smoothstep(.10, .75, texture2D(uShal, (w - ${shal.o.toFixed(1)})/${shal.l.toFixed(1)}).r);        // (the shallows show their floor)\n` : ''}          vec3 o = mix(mix(uGlow, vec3(1., .97, .90), .55), vec3(1., .995, .97), clamp(sp*gl*2., 0., 1.)); float a = clamp(li, 0., .92);
-          gl_FragColor = vec4(mix(c, o, a/max(a + k*(1. - a), 1e-3)), (a + k*(1. - a))*uFade);
+          gl_FragColor = vec4(mix(c, o, a/max(a + k*(1. - a), 1e-3)), (a + k*(1. - a))*uFade*hole);
         }`});
 }
 function makeSky(S, sunDir){
@@ -1459,7 +1477,7 @@ vec4 hN(float t, float v){ return textureLod(uHillN, vec2(t, v), 0.); }
   vec3 mist = mix(uHillF, uHillG, s*s*s*.55); col = mix(col, mist, clamp(smoothstep(0., H*.62 + 6., q)*(.62 + .5*(a.a - .3)) + s*s*s*.16, 0., .92));
   diffuseColor.rgb *= col; diffuseColor.a = al;`); };
     mat.customProgramCacheKey = ()=>'hills-painted';
-    const m = new THREE.Mesh(g, mat); m.renderOrder = -1; hills.add(m);
+    const m = new THREE.Mesh(g, mat); m.renderOrder = -1; m.userData.hill = U; hills.add(m);   // (hill: its haze and the glow on it, for a day whose light changes)
   });
   return hills;
 }
@@ -2759,11 +2777,11 @@ const seaStage = (()=>{
    kinds' light, shade, middle and deep colours}. to an instance: aPos where, aCol (which picture, which kind, how light, its own number), aSz (how high, when it shows: 0 always .. 1 only close by) */
 function clumpMat(o){
   const mat = new THREE.ShaderMaterial({
-      uniforms:{uMap:{value:flowerAtlas()}, uN:{value:PAINT_NOISE}, uT:{value:0}, uR:{value:o.R}, uFull:{value:o.full}, uShow:{value:1}, uFocus:{value:new THREE.Vector3()}, uSun:{value:o.sun}, uGust:{value:gustAt},
+      uniforms:{uMap:{value:flowerAtlas()}, uN:{value:PAINT_NOISE}, uT:{value:0}, uR:{value:o.R}, uFull:{value:o.full}, uShow:{value:1}, uFocus:{value:new THREE.Vector3()}, uSun:{value:o.sun}, uGust:{value:gustAt}, uLean:{value:new THREE.Vector4(.86, .5, .16, 0)},   // (uLean: which way the gusts bend them, how far, and how hard it blows all the time)
                 uA:{value:o.A}, uS:{value:o.S}, uD:{value:o.D}, uM:{value:o.M},
                 uBirds:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintLight:paintU.uPaintLight, uPaintTint:paintU.uPaintTint, uFieldGlow:fieldGlow, uLandGlow:o.glow, uCloudSh:cloudSh, ...o.tree,
                 uFogC:{value:new THREE.Vector3()}, uNear:{value:100}, uFar:{value:2000}},
-      vertexShader:`attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; uniform float uT, uR, uShow, uFull; uniform vec3 uFocus, uSun, uA[5], uS[5], uD[5], uM[5]; uniform vec2 uGust; uniform vec4 uBirds[8]; uniform sampler2D uN;
+      vertexShader:`attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; uniform float uT, uR, uShow, uFull; uniform vec3 uFocus, uSun, uA[5], uS[5], uD[5], uM[5]; uniform vec2 uGust; uniform vec4 uBirds[8], uLean; uniform sampler2D uN;
         varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD;
         ${CLOUD_SH_GLSL('uN')}
         ${TREE_SH_GLSL}
@@ -2773,7 +2791,7 @@ function clumpMat(o){
           // (11/08, user: they all came at once on the way in: a few from afar and more the nearer, each with its own threshold, growing in)
           s *= smoothstep(aSz.y, aSz.y + .12, uShow*min(1., uFull/dc)*1.12);
           float g = smoothstep(.46, .68, textureLod(uN, (aPos.xz - uGust)/115., 0.).r), ph = aCol.w*40.;                       // a gust going over
-          vec2 sw = right.xz*(sin(uT*1.6 + ph) + .5*sin(uT*2.7 + ph*1.7))*.035*(1. + g) + vec2(.86, .5)*g*.16; float low = 1.;
+          vec2 sw = right.xz*(sin(uT*1.6 + ph) + .5*sin(uT*2.7 + ph*1.7))*.035*(1. + g + 3.*uLean.w) + uLean.xy*(g*uLean.z + uLean.w*(.34 + .16*sin(uT*7. + ph))); float low = 1.;
           for(int i=0;i<8;i++){ vec4 b = uBirds[i]; if(b.w > .01){ vec2 q = aPos.xz - b.xz; float l = length(q), k = b.w*(1. - smoothstep(.7, 3.4, l)); low = min(low, 1. - .66*k); sw += q/max(l, .1)*k*.5; } }
           float tl = clamp(toC.y/dc, 0., 1.3)*.5; vec3 up = normalize(vec3(-d.x*tl, 1., -d.y*tl));                               // laid back a little seen from above
           vec3 p = aPos + right*position.x*s + up*position.y*s*low; p.xz += sw*position.y*position.y*s;
@@ -2888,16 +2906,19 @@ STAGES.storm = {
   goalTree:false, goalBeam:false,        // the goal is the lighthouse (its own light), not a tree in bloom
   // dusk: the start. S.night: by the lighthouse (stormDusk eases from one to the other as the flock gets on)
   skyTop:0x75808f, skyBottom:0xc4ae9c, glow:0xe0a47a,
+  sky:{thin:.5, heap:.22, pale:.15, glow:1.2, turn:.3, up:.7, deck:[1, .135, .62]},   // (2027/01/01: a low ceiling over a break of light, rain hanging far off)
+  glint:{k:.62, down:0, sun:.5}, landGlow:.10, fieldGlow:.06, landTint:.45, backlit:.7, birdGlow:.1,
+  ground:{grass:0xa3c29a, meadow:0xbccba0, sand:0xd6cfc0}, camLow:{h:[5, 26], by:.12, t:2.6},
   fog:0x969aa2, fogNear:30, fogFar:620,
   sun:[-0.55,0.16,0.62], sunColor:0xffc8a0, sunI:.95,
   hemiSky:0xa4acbc, hemiGround:0x727085, hemiI:1.35,
-  night:{skyTop:0x1e2634, skyBottom:0x3b4252, glow:0x4c5674, fog:0x323845, sunI:.12, hemiSky:0x6a7898, hemiGround:0x2c2e3c, hemiI:.8, hills:.3,
+  night:{skyTop:0x1e2634, skyBottom:0x3b4252, glow:0x4c5674, fog:0x323845, sunI:.12, hemiSky:0x6a7898, hemiGround:0x2c2e3c, hemiI:.8, hills:.09, land:0xb8c6f0,
          seaDeep:0x1e292f, seaLight:0x3e4d53},
   hillsBehind:true, camFar:4000,
   hills:[                                                 // the far headlands and the sea's horizon, low and grey
-    {r:1560, h:260, col:0xaeb4bc, seed:3.1, bias:-.1},
-    {r:1440, h:200, col:0x8f97a2, seed:6.4, bias:-.15},
-    {r:1320, h:150, col:0x737c88, seed:9.2, bias:-.2},
+    {r:1560, h:190, col:0x9a9fae, seed:3.1, bias:-.1, peak:.4},   // (2027/01/01: lower, 260, 200 and 150 m till then: the break of light shows over them)
+    {r:1440, h:140, col:0x7f8799, seed:6.4, bias:-.18, peak:.2},
+    {r:1320, h:95, col:0x666f80, seed:9.2, bias:-.26},
   ],
   start:[0,0,0], goal:[420,1490],
   // the lone birds: two by the start, the cliff edge, the middle cove's beach, the cliff-top wood, the north cove by the wreck,
@@ -2939,6 +2960,7 @@ STAGES.storm = {
   clear:{skyTop:0x091233, skyBottom:0x22366c, glow:0x5a72b4, fog:0x1b2b58, fogNear:160, fogFar:1800, sunI:1.3, sunColor:0xe2eaff,
          hemiSky:0xc6d6f8, hemiGround:0x9099ae, hemiI:1.45, seaDeep:0x13275a, seaLight:0x86a8e2, cloud:0xa4b4dc,
          stars:520, moon:{size:130, halo:520, col:0xf4f6ff},
+         land:0xc2d2f6,                                     // (2027/01/01: the moon's blue on the grass, as bright as before)
          hillCol:0x2e4274,                                  // (the far hills, sRGB: deeper than the moonlit land, into the night's haze. 11/16, user: they stood out white)
          shaftDir:[-.3, .82, .42], shaftCol:0xe6eeff, shaftOp:.6,
          shafts:[[0, 0, 190, 1300, 1], [-90, 70, 130, 1200, .75], [85, -50, 150, 1250, .85], [-40, -150, 200, 1300, .65], [150, 110, 120, 1200, .6], [-190, -40, 110, 1150, .55]]},   // (long: their tops out of any view from the sea. 11/15, user: broader and brighter, to be seen: 2.5 times as wide, twice as strong)
@@ -3180,6 +3202,8 @@ STAGES.flower = {
 // the mountain's goal hill: the flower field's flowers stood on it, out to where the goal counts (10/23, user: in place of
 // its pink paint, the land under them its own green)
 // (meadow: what grows on its open ground round the camera: which picture, which kind's colours, up to which lot: white, yellow, a little blue, grass)
+// (the storm's cliffs: long grass lying down before the wind, a few white flowers)
+STAGES.storm.flowers = {...STAGES.flower.flowers, wild:26, more:null, drift:null, mapAt:[-300, -100], radius:150, meadow:[[10, 3, .52], [11, 3, .955], [6, 3, .98], [7, 3, 9]]};
 STAGES.mountain.flowers = {...STAGES.flower.flowers, goalHill:true, wild:16, more:null, drift:null, mapAt:[-120, 680],
   meadow:[[6, 3, .24], [0, 0, .33], [7, 3, .40], [8, 4, .47], [1, 0, .52], [11, 3, .80], [10, 3, 9]]};
 /* a day's land (tools/terrain_from_fbx.js; the storm's first draft from tools/storm_terrain_gen.py): the author's mesh, a height
@@ -4101,7 +4125,7 @@ function makeMountainStage(key = 'mountain'){
   const GOAL_R = S.goalR || 70;
   if(S === STAGES.flower) tuneLoad();          // (the dev build's colour panel: the colours she set, remembered on this device)
   const GR = S.ground ? {grass:new THREE.Color(S.ground.grass), meadow:new THREE.Color(S.ground.meadow)} : C;   // a day's own greens (the flower field's spring)
-  const GHI = S.ground && S.ground.high ? new THREE.Color(S.ground.high) : C.rock, GRK = S.ground && S.ground.rock ? new THREE.Color(S.ground.rock) : C.rock, GRKK = S.ground && S.ground.rockK != null ? S.ground.rockK : 1;   // (its high slopes, its bare rock and how much of it)
+  const GHI = S.ground && S.ground.high ? new THREE.Color(S.ground.high) : C.rock, GRK = S.ground && S.ground.rock ? new THREE.Color(S.ground.rock) : C.rock, GRKK = S.ground && S.ground.rockK != null ? S.ground.rockK : 1, GSD = S.ground && S.ground.sand ? new THREE.Color(S.ground.sand) : C.sand;   // (its high slopes, its bare rock and how much of it)
   // GROUND_LIFT: how far the vertex colours are pulled toward white, since the projected
   // paint multiplies over them (0 = the colours as they are, which goes dark under the paint)
   const GROUND_LIFT = .12, WHITE = new THREE.Color(0xffffff);
@@ -4191,7 +4215,7 @@ function makeMountainStage(key = 'mountain'){
       const rk = Math.max(MTN_ROCK_AUTO ? smooth(.86, .6, ny) : 0, rk0)*GRKK;   // bare rock: where the author painted it, and steep faces
       c.lerp(GRK, rk); rock[k] = Math.max(rk, S.ground && S.ground.texGrey || 0);   // (texGrey: the grass paint's own colour taken partly out, the corners' colour leads)
       c.lerp(C.floor, (1-smooth(0, 300, z))*smooth(230, 120, h)*.6);          // the forest floor below the start is darker
-      if(LM.sand && LM.sand[k] > 0){ const sk = LM.sand[k]; c.lerp(C.sand, sk); rock[k] *= 1 - sk; }   // her beach (the sand's material, 10/23)
+      if(LM.sand && LM.sand[k] > 0){ const sk = LM.sand[k]; c.lerp(GSD, sk); rock[k] *= 1 - sk; }   // her beach (the sand's material, 10/23)
       { const R = riverAt(x, z), w = R.w, b = bankW(x, z, w), gk = riverOn(R.s)*(1 - smooth(w + b*.6, w + b*1.3, R.d)); if(gk > 0){ c.lerp(C.gravel, gk*.9); c.multiplyScalar(1 + .35*gk); if(S.ground && S.ground.gravel) rock[k] = Math.max(rock[k], gk*S.ground.gravel); } }   // the river's gravel banks, out from its edge
       // the flowers, seen from afar. the paint laid over the land is green (its watercolour): under them only its grain is kept
       // (as on bare rock: aRock), or it turns their colours brown
@@ -4248,7 +4272,7 @@ function makeMountainStage(key = 'mountain'){
       FLW_TUNE = {S, FU, PL, GR, GHI, repaint:()=>paintLand(GROUND_LIFT)};   // (the dev build's colour panel works on these: flwTune)
       const RM = S.rim, RU = RM ? {uRim:{value:new THREE.Vector4(RM.at[0], RM.at[1], 1, RM.from)}, uRimH:{value:RM.high.map(h=>new THREE.Vector2(h[0], h[1]))}, uRimC:{value:RM.cols.map(c=>new THREE.Color(c))}, uRimL:paintU.uPaintLight} : null;
       const f = mat.onBeforeCompile, key = mat.customProgramCacheKey;
-      mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, FU); if(RM){ Object.assign(sh.uniforms, RU); for(const k of ['uTop', 'uBot', 'uGlow', 'uSun', 'uSkyN', 'uSkyC', 'uSkyT', 'uSkyK', 'uSkyJ']) sh.uniforms[k] = sky.material.uniforms[k]; }
+      mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, FU); if(RM){ Object.assign(sh.uniforms, RU); for(const k of SKY_U) sh.uniforms[k] = sky.material.uniforms[k]; }
         sh.vertexShader = 'attribute float aFlw; varying float vFK;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n  vFK = aFlw;');
         sh.fragmentShader = FLOWER_PAINT_GLSL + (RM ? SKY_GLSL + RIM_GLSL : '') + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= flowerPaint(vColor.rgb, vShPos, vFK, 1./max(cT, vec3(.08)));')
           .replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'gl_FragColor.rgb *= treeShade(vShPos.xz, texture2D(uFlwNoise, vShPos.xz/11.));\n  gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );' + (RM ? '\n  gl_FragColor.rgb = rimOver(gl_FragColor.rgb, vShPos);' : '')); };
@@ -4271,11 +4295,11 @@ function makeMountainStage(key = 'mountain'){
   })();
 
   /* ---- clouds: a few in the valley air, and the thin ceiling layer where the climb runs out ---- */
-  const cloudMats = makeCloudMats(S.cloud, 8, false, 'heap');
+  const scud = !!(S.sky && S.sky.deck), cloudMats = makeCloudMats(S.cloud, 8, false, scud ? 'veil' : 'heap');   // (under the storm's ceiling: torn low cloud driving over)
   let seed = 7;
   const rnd = ()=>{ seed = (seed*16807)%2147483647; return seed/2147483647; };
   const clouds = scatterClouds(root, cloudMats, {n:20, rnd, gap:50,
-    at:()=>S.cloudArea ? [S.cloudArea[0] + rnd()*S.cloudArea[2], S.cloudArea[1] + rnd()*S.cloudArea[3]] : [-400+rnd()*1700, -500+rnd()*1700], yMin:170, yMax:250, wMin:30, wMax:240, vMin:.6, vMax:1.4});
+    at:()=>S.cloudArea ? [S.cloudArea[0] + rnd()*S.cloudArea[2], S.cloudArea[1] + rnd()*S.cloudArea[3]] : [-400+rnd()*1700, -500+rnd()*1700], ...(scud ? {yMin:95, yMax:210, wMin:150, wMax:380, vMin:4, vMax:9} : {yMin:170, yMax:250, wMin:30, wMax:240, vMin:.6, vMax:1.4})});
   const ceilMats = makeCloudMats(S.cloud, 8, false, 'veil'); for(const m of ceilMats) m.opacity = .5;
   for(let i=0;i<70;i++){
     const c = new THREE.Sprite(ceilMats[i%8].clone()); c.userData.op = .5;
@@ -4350,7 +4374,7 @@ function makeMountainStage(key = 'mountain'){
   const lakeSky = LAKE && S.mirror && S.rim ? (()=>{
     const U = {uT:{value:0}, uFlwNoise:{value:PAINT_NOISE}, uRim:{value:new THREE.Vector4(S.rim.at[0], S.rim.at[1], 1, S.rim.from)}, uRimH:{value:S.rim.high.map(h=>new THREE.Vector2(h[0], h[1]))}, uRimC:{value:S.rim.cols.map(c=>new THREE.Color(c))}, uRimL:paintU.uPaintLight,
       uK:{value:new THREE.Vector2(S.mirror.down, S.mirror.k)}, uShore:{value:new THREE.Color(S.mirror.shore)}, uShoal:{value:new THREE.Color(S.mirror.shoal)}};
-    for(const k of ['uTop', 'uBot', 'uGlow', 'uSun', 'uSkyN', 'uSkyC', 'uSkyT', 'uSkyK', 'uSkyJ']) U[k] = sky.material.uniforms[k];
+    for(const k of SKY_U) U[k] = sky.material.uniforms[k];
     if(S.shallow) for(const k of ['uShal', 'uShalO', 'uShalL']) U[k] = lakeMesh.material.uniforms[k];
     const mat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-8, uniforms:U,
       vertexShader:'varying vec3 vW; void main(){ vW = (modelMatrix*vec4(position, 1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vW, 1.); }',
@@ -5427,8 +5451,9 @@ function makeMountainStage(key = 'mountain'){
       // the town's own haze: the fog counts its distance at TOWN_FOG_K (as the mountain's great tree), so it shows across the strait
       const TOWN_FOG_K = .35;
       const tint = ()=>{ const m = new THREE.MeshLambertMaterial({color:0xffffff, emissive:new THREE.Color(0x30302c)});
-        m.onBeforeCompile = sh=>{ sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>',
-          THREE.ShaderChunk.fog_fragment.replace('smoothstep( fogNear, fogFar, vFogDepth )', `smoothstep( fogNear, fogFar, vFogDepth*${TOWN_FOG_K.toFixed(3)} )`)); };
+        m.onBeforeCompile = sh=>{ sh.uniforms.uFarTint = farTintU; sh.fragmentShader = 'uniform vec3 uFarTint;\n' + sh.fragmentShader.replace('#include <fog_fragment>',
+          THREE.ShaderChunk.fog_fragment.replace('smoothstep( fogNear, fogFar, vFogDepth )', `smoothstep( fogNear, fogFar, vFogDepth*${TOWN_FOG_K.toFixed(3)} )`)
+            .replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'farTint = mix(farTint, uFarTint*1.07, smoothstep(300., 900., vFogDepth));\n  gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );')); };   // (2027/01/01: and toward the land's own far blue: from over the bay the houses were yellow-green dots)
         m.customProgramCacheKey = ()=>'storm-town'; return m; };
       const walls = new THREE.InstancedMesh(wallGeo, tint(), list.length), roofs = new THREE.InstancedMesh(roofGeo, tint(), list.length);
       windows = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.5, 1.8), new THREE.MeshBasicMaterial({color:0xffd890, transparent:true, opacity:.3, fog:false, side:THREE.DoubleSide}), list.length*2);
@@ -5496,19 +5521,41 @@ function makeMountainStage(key = 'mountain'){
     const cyc = P.calm + P.warn + P.strong + P.ease;
     let t = -P.first, k = 0, phase = 'calm', still = 0;
     // the rain: short streaks in a box round the camera, slanting with the wind; fewer of them in a lull
-    const NR = 700, rp = new Float32Array(NR*6), rs = new Float32Array(NR*3);
+    const NR = 1000, rp = new Float32Array(NR*6), rs = new Float32Array(NR*3);
     for(let i=0;i<NR;i++){ rs[i*3] = (Math.random() - .5)*90; rs[i*3+1] = Math.random()*60; rs[i*3+2] = (Math.random() - .5)*90; }
     const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.BufferAttribute(rp, 3));
     const rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({color:0xd4dae4, transparent:true, opacity:.4, depthWrite:false}));
     rain.frustumCulled = false; root.add(rain);
     const wind = new THREE.Vector3(...P.wind).normalize();
-    // lightning: in a blow, a flash every few seconds (the sky and the land lit up for a moment)
-    let flash = 0, flashAt = 0, prog = 0, flockMax = 0;
+    // lightning: in a blow, a strike every few seconds (the cloud, the land and a bolt lit up for a moment); between them, far off, the cloud lit from inside now and then
+    const landC = new THREE.Color(0xffffff);
+    let flash = 0, flashAt = 0, prog = 0, flockMax = 0, struck = 9, glim = 0, glimAt = 6, blown = 0;
+    /* a bolt: a jagged thread of light with a few branches down from the ceiling, 1.2 km off, somewhere in view. each strike its own */
+    const bolt = (()=>{
+      const NP = 22, NB = 4, MB = 8, NV = (NP + NB*MB)*2, P = new Float32Array(NV*3), A = new Float32Array(NV*2), idx = [];
+      const run = (o, m)=>{ for(let i=0;i<m-1;i++){ const a = (o + i)*2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } }; run(0, NP); for(let b=0;b<NB;b++) run(NP + b*MB, MB);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('aA', new THREE.BufferAttribute(A, 2)); g.setIndex(idx);
+      const mat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, side:THREE.DoubleSide, blending:THREE.AdditiveBlending, uniforms:{uK:{value:0}},
+        vertexShader:'attribute vec2 aA; varying vec2 vA; void main(){ vA = aA; gl_Position = projectionMatrix*viewMatrix*vec4(position, 1.); }',
+        fragmentShader:'uniform float uK; varying vec2 vA; void main(){ float u = abs(vA.x), c = smoothstep(.17, .05, u), w = exp(-u*u*11.)*(1. - u*u); gl_FragColor = vec4(mix(vec3(.62, .70, 1.), vec3(1.), c), clamp((c + w*.34)*uK*vA.y, 0., 1.)); }'});
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.visible = false; root.add(m);
+      const put = (o, pts, w, h0, h1, R)=>{ pts.forEach(([x, y], i)=>{ const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = (b[1] - a[1])/l, ny = -(b[0] - a[0])/l, h = h0 + (h1 - h0)*i/(pts.length - 1);
+        for(const sd of [-1, 1]){ const v = (o + i)*2 + (sd > 0 ? 1 : 0), X = x + nx*w*sd, Y = y + ny*w*sd; P[v*3] = R.cx + R.rx*X; P[v*3+1] = Y; P[v*3+2] = R.cz + R.rz*X; A[v*2] = sd; A[v*2+1] = h; } }); };
+      return {mat, strike(cam){
+        const f = cam.getWorldDirection(_v3), az = Math.atan2(f.x, f.z) + (Math.random() - .5)*.42, D = 1200, R = {cx:cam.position.x + Math.sin(az)*D, cz:cam.position.z + Math.cos(az)*D, rx:Math.cos(az), rz:-Math.sin(az)};
+        const top = 340, main = [], lean = (Math.random() - .5)*120; let x = 0; for(let i=0;i<NP;i++){ const u = i/(NP - 1); main.push([x + lean*u, top*(1 - u)]); x += (Math.random() - .5)*34*(i % 3 ? .6 : 1.6); }
+        put(0, main, 17, 1, .8, R);
+        for(let b=0;b<NB;b++){ const i0 = 3 + Math.floor(Math.random()*(NP - 9)), sd = Math.random() < .5 ? -1 : 1, br = []; let [bx, by] = main[i0]; for(let i=0;i<MB;i++){ br.push([bx, by]); bx += sd*(5 + Math.random()*17); by -= 5 + Math.random()*11; } put(NP + b*MB, br, 9, .62, 0, R); }
+        g.attributes.position.needsUpdate = g.attributes.aA.needsUpdate = true;
+        U.uSkyF.value.set(Math.sin(az)*.95, .30, Math.cos(az)*.95, 0); { const F = U.uSkyF.value, l = Math.hypot(F.x, F.y, F.z); F.x /= l; F.y /= l; F.z /= l; }
+      }, update(k){ mat.uniforms.uK.value = k; m.visible = k > .01; }};
+    })();
     const lerpHex = (a, b, u, out)=>out.set(a).lerp(_c2.set(b), u);
     const _c1 = new THREE.Color(), _c2 = new THREE.Color(), _fog = new THREE.Color(), WHITE3 = new THREE.Vector3(1, 1, 1);
     const skyA = [S.skyTop, S.skyBottom, S.glow].map(srgb), skyB = [N.skyTop, N.skyBottom, N.glow].map(srgb), U = sky.material.uniforms;
     const seaA = [S.seaDeep, S.seaLight].map(srgb), seaB = [N.seaDeep, N.seaLight].map(srgb);
-    const farA = farTintU.value.clone(), _v3 = new THREE.Vector3();
+    const farA = farTintU.value.clone(), _v3 = new THREE.Vector3(), DK = S.sky && S.sky.deck || null, sunW0 = lakeMesh ? lakeMesh.material.uniforms.uSun.value.clone() : null;
+    U.uSun.value = sunDir.clone();   // (its own: the moon's in the end)
     // the clearing by the light (S.clear)
     const CL = S.clear || null, clr = CL ? [CL.skyTop, CL.skyBottom, CL.glow].map(srgb) : null, seaC = CL ? [CL.seaDeep, CL.seaLight].map(srgb) : null;
     const sunC0 = sun.color.clone(), cloudC0 = new THREE.Color(S.cloud), ceil0 = ceilMats.map(m=>m.opacity);
@@ -5553,7 +5600,7 @@ function makeMountainStage(key = 'mountain'){
       const D0 = new THREE.Vector2(wind.x, wind.z).normalize();
       const LU = lakeMesh.material.uniforms;
       const U = {uT:{value:0}, uK:{value:SEA.calm}, uDir:{value:D0}, uDep:{value:depTex}, uBox:{value:new THREE.Vector4(X0, Z0, CS, 0)}, uGrid:{value:new THREE.Vector2(NX + 1, NZ + 1)},
-        uDeep:LU.uDeep, uLight:LU.uLight, uFog:LU.uFog, uSun:LU.uSun, uNear:LU.uNear, uFar:LU.uFar, uC:{value:new THREE.Vector2()}};
+        uDeep:LU.uDeep, uLight:LU.uLight, uFog:LU.uFog, uSun:LU.uSun, uNear:LU.uNear, uFar:LU.uFar, uC:{value:new THREE.Vector2()}, uBot:sky.material.uniforms.uBot, uGlow:sky.material.uniforms.uGlow, uRoad:{value:0}};
       const WAVES = `uniform float uT, uK; uniform vec2 uDir, uGrid; uniform vec4 uBox; uniform sampler2D uDep;
         vec2 rot(vec2 v, float a){ float c = cos(a), s = sin(a); return vec2(c*v.x - s*v.y, s*v.x + c*v.y); }
         void gerst(vec2 D, float L, float Q, vec2 p, inout vec3 off, inout vec3 tg, inout vec3 bn){
@@ -5583,7 +5630,7 @@ function makeMountainStage(key = 'mountain'){
             gl_Position = projectionMatrix*viewMatrix*vec4(w, 1.);
           }`,
         fragmentShader:WAVES + `
-          uniform vec3 uDeep, uLight, uFog, uSun; uniform float uNear, uFar; uniform vec2 uC; varying vec3 vW; varying vec2 vP; varying float vK;
+          uniform vec3 uDeep, uLight, uFog, uSun, uBot, uGlow; uniform float uNear, uFar, uRoad; uniform vec2 uC; varying vec3 vW; varying vec2 vP; varying float vK;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453); }
           float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
             return mix(mix(hash(i), hash(i + vec2(1., 0.)), f.x), mix(hash(i + vec2(0., 1.)), hash(i + vec2(1., 1.)), f.x), f.y); }
@@ -5633,6 +5680,12 @@ function makeMountainStage(key = 'mountain'){
             vec3 col = mix(uDeep*.55, uDeep*1.02, diff);
             col = mix(col, uLight*1.02, smoothstep(.55, .95, h)*.5*(.4 + .6*max(dot(N, V), 0.)));
             col = mix(col, uFog*1.03, fres*.55);
+            // the light of the break at the horizon on the backs that face it, and the light's own road, broken up (the moon's in the end)
+            vec3 R = reflect(-V, N); vec2 vd = normalize(vW.xz - cameraPosition.xz), sa = normalize(L.xz); float sd = max(dot(normalize(R.xz + 1e-4), sa), 0.), gz = 1. - max(dot(N, V), 0.);
+            col = mix(col, mix(uBot, uGlow, .25 + .75*sd*sd*sd), smoothstep(.40, .02, R.y)*gz*gz*.62);
+            float wd = 9. + 16.*max(dot(N, V), 0.), an = acos(min(max(dot(vd, sa), 0.), 1.))*57.2958, dn = length(vW - cameraPosition); vec2 qr = vec2(dot(vP, vec2(sa.y, -sa.x)), dot(vP, sa)) + (off.xz + o2.xz)*.6;
+            float tw = vnoise(qr*vec2(.16, .62) + uT*vec2(.2, -.7))*vnoise(qr*vec2(.37, 1.35) - uT*vec2(.3, .9) + 7.3);   // (two patterns one through the other, soft: one alone read as blotches)
+            col = mix(col, mix(uGlow, vec3(1.), .55), clamp(exp(-an*an/(wd*wd))*(smoothstep(.10, .62, tw)*.95 + .12)*smoothstep(16., 95., dn)*uRoad, 0., .85));
             col += vec3(1., .96, .88)*pow(max(dot(reflect(-L, N), V), 0.), 80.)*.3;
             float dist = length(vW - cameraPosition);
             // white where the crests break, and in a blow long streaks of foam torn off along the wind
@@ -5645,8 +5698,9 @@ function makeMountainStage(key = 'mountain'){
             float lace = laceAt(vP, dist);
             float foam = smoothstep(.8 - .08*uK, .97 - .04*uK, h + .3*(br - .5))*smoothstep(.32, .6, br)*smoothstep(.15, .5, k);
             foam *= mix(1., .45 + .55*lace, 1. - smoothstep(60., 220., dist));
-            float streak = vnoise(q*vec2(.025, .28) - vec2(uT*.9, 0.))*.7 + vnoise(q*vec2(.06, .6) - vec2(uT*1.4, 0.))*.3;
-            foam = max(foam, smoothstep(.55, .78, streak)*.75*smoothstep(.4, 1., uK)*smoothstep(.2, .6, k));
+            // (2027/01/01: they had been smooth bands 3 m wide, like ribbons of milk: finer, broken up, thin far off)
+            vec2 qs = q + vec2(0., (vnoise(q*vec2(.03, .07)) - .5)*9.); float streak = vnoise(qs*vec2(.035, .62) - vec2(uT*.9, 0.))*.55 + vnoise(qs*vec2(.09, 1.7) - vec2(uT*1.4, 0.))*.45;
+            foam = max(foam, smoothstep(.56, .84, streak)*(.30 + .5*lace)*smoothstep(.35, .7, vnoise(vP*.021 + uDir*uT*.12))*smoothstep(.4, 1., uK)*smoothstep(.2, .6, k)*(1. - .55*smoothstep(90., 300., dist)));
             col *= mix(1., .72 + .28*h, smoothstep(.3, 1., k));                         // deep, dark troughs
             col = mix(col, vec3(.93, .95, .94), foam*.9*(1. - .4*smoothstep(80., 320., dist)));
             col = mix(mix(uDeep, uLight, .55), col, smoothstep(.0, .5, k));
@@ -5679,7 +5733,7 @@ function makeMountainStage(key = 'mountain'){
         U.uT.value += dt;
         U.uK.value += ((SEA.calm + (1 - SEA.calm)*blow)*(1 - still) + SEA.still*still - U.uK.value)*Math.min(1, dt*.5);   // (still: by the goal, the sea lies down)    // the sea builds and falls slower than the wind
         m.position.set(Math.round(focus.x/CELL)*CELL, 0, Math.round(focus.z/CELL)*CELL);
-        U.uC.value.set(m.position.x, m.position.z);
+        U.uC.value.set(m.position.x, m.position.z); for(const o of glints) o.material.uniforms.uHole.value.set(m.position.x, m.position.z, 1); U.uRoad.value = .30*(1 - still) + .95*still;
       }};
     })() : null;
     return {
@@ -5691,6 +5745,8 @@ function makeMountainStage(key = 'mountain'){
       get toWarn(){ const u = t < 0 ? -1 : t % cyc; return t < 0 ? -t + P.calm : phase === 'calm' ? P.calm - u : 0; },   // (the hawks: not into a blow)
       get toBlow(){ const u = t < 0 ? -1 : t % cyc; return phase === 'warn' ? P.calm + P.warn - u : 0; },
       get toSafe(){ const u = t < 0 ? -1 : t % cyc, e = P.calm + P.warn + P.strong; return phase === 'strong' ? e - u + P.ease*.36 : phase === 'ease' ? Math.max(0, P.ease*.36 - (u - e)) : 0; },
+      strike(){ struck = 0; bolt.strike(camera); },     // (dev: a strike now)
+      land:landC,                                       // (the hour's hue on the land)
       reset(){ t = -P.first; k = 0; phase = 'calm'; prog = 0; flockMax = 0; flash = 0; still = 0; },
       update(dt, cam, focus){
         t += dt;
@@ -5706,19 +5762,27 @@ function makeMountainStage(key = 'mountain'){
         flockMax = Math.max(flockMax, flock.length);
         prog += (Math.min(1, flockMax/Math.max(1, S.maxFlock)) - prog)*Math.min(1, dt*.5);
         const n = smooth(0, 1, prog);
-        if(phase === 'strong' && k > .7 && clock.elapsedTime > flashAt){ flash = 1; flashAt = clock.elapsedTime + 2.5 + Math.random()*4; }
-        flash = Math.max(0, flash - dt*5);
-        const fl = flash*flash;
+        if(phase === 'strong' && k > .7 && clock.elapsedTime > flashAt){ struck = 0; bolt.strike(cam); flashAt = clock.elapsedTime + 2.5 + Math.random()*4; }
+        struck += dt; flash = Math.exp(-struck*8.5) + (struck > .17 ? .55*Math.exp(-(struck - .17)*7) : 0); if(flash < .004) flash = 0;   // (a strike, and a weaker one after it)
+        const fl = Math.min(1, flash); bolt.update(struck < .75 ? fl*1.15 : 0);
+        // far off, between the blows: the cloud lit from inside, without a sound or a bolt
+        if(clock.elapsedTime > glimAt && still < .3){ glimAt = clock.elapsedTime + 6 + Math.random()*9; if(!flash){ glim = 1; const f = cam.getWorldDirection(_v3), az = Math.atan2(f.x, f.z) + (Math.random() - .5)*1.1; U.uSkyF.value.set(Math.sin(az)*.97, .22, Math.cos(az)*.97, 0); } }
+        glim = Math.max(0, glim - dt*1.7); U.uSkyF.value.w = Math.max(fl*1.1, .5*glim*glim*(.6 + .4*Math.sin(glim*21)))*(1 - still);
+        // the ceiling drives over, faster in a blow, and is gone by the light; the grass lies down before the wind
+        blown += dt*(.004 + .016*k); if(DK){ U.uSkyD.value.x = DK[0]*(1 - still); U.uSkyD.value.z = blown; U.uSkyD.value.w = DK[2]*(1 - still); }
+        if(flowers){ const L = flowers.mat.uniforms.uLean.value; L.x = wind.x; L.y = wind.z; L.z = .22 + .10*k; L.w = .10*(1 - still) + .9*k; gustAt.x += wind.x*(7 + 17*k)*dt; gustAt.y += wind.z*(7 + 17*k)*dt; }
         // (c: how far the sky has cleared by the light. eased a little past the lull's own edge, so it opens as the wind dies)
         const c = CL ? smooth(0, 1, still) : 0;
-        lerpHex(S.fog, N.fog, n, _fog); _fog.multiplyScalar(1 - .22*k).lerp(_c1.set(0xe8ecf4), fl*.55);
+        lerpHex(S.fog, N.fog, n, _fog); _fog.multiplyScalar(1 - .22*k).lerp(_c1.set(0xdfe5f2), fl*.32);
         if(c > 0) _fog.lerp(_c1.set(CL.fog), c);
+        landC.set(0xffffff).lerp(_c1.set(N.land), n); if(c > 0) landC.lerp(_c1.set(CL.land), c);
         scene.fog.color.copy(_fog); if(scene.background && scene.background.isColor) scene.background.copy(_fog);
         scene.fog.near = THREE.MathUtils.lerp(S.fogNear, 14, k*.6); scene.fog.far = THREE.MathUtils.lerp(S.fogFar, S.fogFar*.55, k);
         if(c > 0){ scene.fog.near = THREE.MathUtils.lerp(scene.fog.near, CL.fogNear, c); scene.fog.far = THREE.MathUtils.lerp(scene.fog.far, CL.fogFar, c); }
-        for(let i=0;i<3;i++){ const u = U[['uTop','uBot','uGlow'][i]].value.copy(skyA[i]).lerp(skyB[i], n).multiplyScalar(1 - .2*k).lerp(WHITE3, fl*.5); if(c > 0) u.lerp(clr[i], c); }
+        for(let i=0;i<3;i++){ const u = U[['uTop','uBot','uGlow'][i]].value.copy(skyA[i]).lerp(skyB[i], n).multiplyScalar(1 - .2*k).lerp(WHITE3, fl*.24); if(c > 0) u.lerp(clr[i], c); }
+        if(CL){ U.uSun.value.copy(sunDir).lerp(moonDir, c).normalize(); if(lakeMesh) lakeMesh.material.uniforms.uSun.value.copy(sunW0).lerp(moonDir, c).normalize(); }   // (what the sky is lit by, and the light's road on the water: the moon, as it comes out)
         sun.intensity = THREE.MathUtils.lerp(S.sunI, N.sunI, n)*(1 - .5*k);
-        hemi.intensity = THREE.MathUtils.lerp(S.hemiI, N.hemiI, n) + fl*2.2;
+        hemi.intensity = THREE.MathUtils.lerp(S.hemiI, N.hemiI, n) + fl*1.7;
         lerpHex(S.hemiSky, N.hemiSky, n, hemi.color); lerpHex(S.hemiGround, N.hemiGround, n, hemi.groundColor);
         if(CL){
           sun.intensity = THREE.MathUtils.lerp(sun.intensity, CL.sunI, c); sun.color.copy(sunC0).lerp(_c1.set(CL.sunColor), c);
@@ -5730,7 +5794,7 @@ function makeMountainStage(key = 'mountain'){
           poolU.uPoolCol.value.set(CL.shaftCol); poolU.uPoolK.value = .3*c;
           sun.position.copy(sunP0).lerp(_v3.copy(moonDir).multiplyScalar(100), c);   // (lit from the moon's side as it comes out)
         }
-        for(const h of hills.children){ h.material.color.setScalar(THREE.MathUtils.lerp(1, N.hills, n)*(1 - .25*k) + fl*.4);
+        for(const h of hills.children){ h.material.color.setScalar(THREE.MathUtils.lerp(1, N.hills, n)*(1 - .25*k) + fl*.14); { const H = h.userData.hill; H.uHillG.value.set(S.glow).lerp(_c1.set(N.glow), n); H.uHillF.value.set(S.fog).lerp(_c1.set(N.fog), n); }
           if(c > 0) h.material.color.lerp(_c2.set(CL.hillCol).multiplyScalar(1/.45), c); }   // (1/.45: over the rings' own grey, ~.45 linear)
         // the far land's haze goes the way of the night's fog (as written: sRGB numbers, like the literal it replaced)
         _c1.copy(_fog).convertLinearToSRGB(); farTintU.value.copy(farA).lerp(_v3.set(_c1.r, _c1.g, _c1.b), Math.max(n, c));
@@ -5743,13 +5807,13 @@ function makeMountainStage(key = 'mountain'){
           W.uDeep.value.copy(seaA[0]).lerp(seaB[0], n); W.uLight.value.copy(seaA[1]).lerp(seaB[1], n); W.uFog.value.set(_c1.r, _c1.g, _c1.b);
           if(c > 0){ W.uDeep.value.lerp(seaC[0], c); W.uLight.value.lerp(seaC[1], c); } }
         // the rain, round the camera
-        const fall = 32, wx = wind.x*P.windSpeed*(.3 + k), wz = wind.z*P.windSpeed*(.3 + k), cp = cam.position;
+        const rl = .038 + .036*k, fall = 32, wx = wind.x*P.windSpeed*(.3 + k), wz = wind.z*P.windSpeed*(.3 + k), cp = cam.position;
         for(let i=0;i<NR;i++){
           let x = rs[i*3] + wx*dt, y = rs[i*3+1] - fall*dt, z = rs[i*3+2] + wz*dt;
           if(y < 0) y += 60; x = ((x + 45) % 90 + 90) % 90 - 45; z = ((z + 45) % 90 + 90) % 90 - 45;
           rs[i*3] = x; rs[i*3+1] = y; rs[i*3+2] = z;
           const o = i*6, X = cp.x + x, Y = cp.y - 25 + y, Z = cp.z + z;
-          rp[o] = X; rp[o+1] = Y; rp[o+2] = Z; rp[o+3] = X - wx*.05; rp[o+4] = Y + 1.6; rp[o+5] = Z - wz*.05;
+          rp[o] = X; rp[o+1] = Y; rp[o+2] = Z; rp[o+3] = X - wx*rl; rp[o+4] = Y + 32*rl; rp[o+5] = Z - wz*rl;
         }
         rg.attributes.position.needsUpdate = true;
         rg.setDrawRange(0, Math.round(NR*(.3 + .7*k)*(1 - still))*2);                 // and the rain stops
@@ -6371,7 +6435,7 @@ function makeMountainStage(key = 'mountain'){
       for(let j=j0;j<=j1;j++){ yield; for(let i=i0;i<=i1;i++){
         const mx = (i + .5)*CELL, mz = (j + .5)*CELL;
         if(Math.hypot(mx - fx, mz - fz) > R + CELL) continue;
-        const dens = FL.goalHill ? smooth(GOAL_R + 4, GOAL_R - 6, Math.hypot(mx - GOAL.x, mz - GOAL.z)) : flowerK(mx, mz), bare = dens < .03; if(bare && (!FL.wild || (FL.goalHill && !(FL.meadow && meadowAt(mx, mz))))) continue;
+        const dens = FL.goalHill ? smooth(GOAL_R + 4, GOAL_R - 6, Math.hypot(mx - GOAL.x, mz - GOAL.z)) : flw ? flowerK(mx, mz) : 0, bare = dens < .03; if(bare && (!FL.wild || ((FL.goalHill || FL.meadow) && !(FL.meadow && meadowAt(mx, mz))))) continue;
         const ck = CL ? CL[3] + (1 - CL[3])*smooth(CL[1], CL[2], fbm(mx*CL[0] + 5, mz*CL[0] - 2, 2)) : 1;   // in a clump, or between them
         const m = bare ? Math.round(FL.wild*(FL.meadow ? .25 + 1.5*smooth(.38, .62, fbm(mx*.021 + 9, mz*.021 + 4, 2)) : 1)) : Math.ceil(PER*Math.min(1, Math.pow(dens, .8)*1.15)*ck), share = Math.min(1, FULL/Math.max(1, Math.hypot(mx - cx, mz - cz) - CELL*2.4));
         for(let k=0;k<m && n<MAX;k++){
@@ -6629,7 +6693,7 @@ function makeMountainStage(key = 'mountain'){
     blocks, get groundUp(){ return lastNY; },
     name:S.name, blob, splash:mSplash, groundAt, spots, useProps, startHeading:hill && S.house.start ? (S.dawn ? Math.atan2(S.dawn.passX - hill.TOWER.x, S.dawn.pass - hill.TOWER.z) : hill.out) : TD.start ? TD.start[3] : toGoal,   /* the author's start locator's facing, else toward the goal */ camRoom:(f, p)=>Math.min(camRoom(f, p), propRoom(f, p)), camUnder:(f, p)=>{ const d = propUnder(f, p); return d < 0 ? d : camUnder(f, p); }, trunkPush, sweep:wreckSweep, get treeShape(){ return kinds[0].shape; }, get goalShape(){ return goalKind.shape; }, goalFruit(){ const G = goalKind.parts, T = trees.find(t=>t.big); if(!G || !G.fruit || !T) return []; const P = G.fruit.attributes.position, out = [], c = Math.cos(T.a), sn = Math.sin(T.a), st = Math.max(1, Math.floor(P.count/400)); for(let i=0;i<P.count;i+=st){ const x = P.getX(i)*T.s, z = P.getZ(i)*T.s; out.push(new THREE.Vector3(T.x + x*c + z*sn, T.y + P.getY(i)*T.s, T.z - x*sn + z*c)); } return out; }, get treeList(){ return trees; }, get treeStats(){ return treeStats; }, get grassStats(){ return grassStats; },
 
-    maxFlock:S.maxFlock, rare:S.rare, landTint:S.landTint || 0, camLow:S.camLow || null, backlit:S.backlit || 0,
+    maxFlock:S.maxFlock, rare:S.rare, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : null; }, camLow:S.camLow || null, backlit:S.backlit || 0,
     roost(i){ const r = roosts[i % roosts.length]; if(r.y===null) r.y = groundAt(r.x, r.z) + .02; return r; },
     isGoal:(x,z)=>Math.hypot(x-GOAL.x, z-GOAL.z) < GOAL_R, goalPt:GOAL, rainbow, fieldMid:S.fieldMid ? {x:S.fieldMid[0], z:S.fieldMid[1]} : GOAL,
     goal:GOAL,
@@ -6639,7 +6703,7 @@ function makeMountainStage(key = 'mountain'){
       cloudTick(clouds, dt, cam, 300, 740, X0-200, X1+200);
       if(S.cloudSh){ const C = S.cloudSh, t = clock.elapsedTime; cloudSh.value.set(C.k*(dawn ? smooth(.35, .9, dawn.k) : 1), -C.wind[0]*t, -C.wind[1]*t, 1/C.size); }
       if(S.treeSh) treeShU.uTreeShO.value.w = S.treeSh*(dawn ? smooth(.3, .85, dawn.k) : 1);
-      if(S.flowers){ const t = clock.elapsedTime; gustAt.set(7.5*t, 4.4*t); }
+      if(S.flowers){ const t = clock.elapsedTime; if(!storm) gustAt.set(7.5*t, 4.4*t); }   // (the storm drives its own)
       wispTick(dt, cam);
       { const U = water.material.uniforms; U.uT.value += dt; U.uNear.value = scene.fog.near*.6; U.uFar.value = scene.fog.far; }
       if(lakeSky) lakeSky.material.uniforms.uT.value += dt;
@@ -6667,7 +6731,7 @@ function makeMountainStage(key = 'mountain'){
       if(star) star.update(dt, cam, focus);
       if(rainbow) rainbow.update(dt, dawn ? dawn.k > .8 : true);   // (only once the sun is up)
       if(dawn) dawn.update(dt, cam, focus);
-      else if(flowers){ flowers.mat.uniforms.uFogC.value.set(scene.fog.color.r, scene.fog.color.g, scene.fog.color.b); flowers.mat.uniforms.uNear.value = scene.fog.near; flowers.mat.uniforms.uFar.value = scene.fog.far; flowers.update(dt, cam); }
+      else if(flowers){ const F = _fogS.copy(scene.fog.color).convertLinearToSRGB(); flowers.mat.uniforms.uFogC.value.set(F.r, F.g, F.b); flowers.mat.uniforms.uNear.value = scene.fog.near; flowers.mat.uniforms.uFar.value = scene.fog.far; flowers.update(dt, cam); }
     }
   };
 }
@@ -6782,7 +6846,7 @@ scene.onBeforeRender = (r, sc, cam)=>{
   if(S) L.add(_pd.set(S.color.r, S.color.g, S.color.b).multiplyScalar(S.intensity*.25));
   const g = .3*L.x + .59*L.y + .11*L.z, T = paintU.uPaintTint.value.copy(L); L.set(g + (L.x - g)*.35, g + (L.y - g)*.35, g + (L.z - g)*.35);   // (mostly its brightness: its colour tinted the birds orange in the evening)
   // (2027/01/01: the land and what stands on it take more of the light's own colour, S.landTint of it: a green field stayed as green in the blue hour as by day)
-  { const k = stage.landTint || 0, C = k && stage.dawn && stage.dawn.land, f = (a, b)=>1 + (THREE.MathUtils.clamp((a + .02)/(b + .02), .5, 1.7) - 1)*k; T.set(f(T.x, L.x), f(T.y, L.y), f(T.z, L.z));
+  { const k = stage.landTint || 0, C = k && stage.landHue, f = (a, b)=>1 + (THREE.MathUtils.clamp((a + .02)/(b + .02), .5, 1.7) - 1)*k; T.set(f(T.x, L.x), f(T.y, L.y), f(T.z, L.z));
     if(C){ const l = .3*C.r + .59*C.g + .11*C.b; T.x *= C.r/l; T.y *= C.g/l; T.z *= C.b/l; } }   // (the hour's own: its hue only)
   L.set(Math.min(1.1, L.x), Math.min(1.1, L.y), Math.min(1.1, L.z));
 };
@@ -6802,6 +6866,7 @@ const PAINT_OUT = (p, rimK)=>`if(uWater > .001){ ${PAINT_N} outgoingLight = mix(
 /* the shadows of the clouds going over (S.cloudSh: k how deep, size m, wind m/s; 0 where a day has none): cool, soft, on everything painted
    and on the standing flowers */
 const cloudSh = {value:new THREE.Vector4(0, 0, 0, 1/900)};
+const _fogS = new THREE.Color();
 const gustAt = new THREE.Vector2();   // (how far the gusts over the flowers have gone: the land's sheen and the flowers' bending go by the same)
 /* the trees' long soft shadows on the land in a low sun (S.treeSh: how deep), drawn once into a chart of the land (treeShade in the stage).
    n: a wandering of the look-up, so their edges are leaves and the light comes through in spots. uTreeShO: the chart's corner (x, z), one over its side, how deep now */
