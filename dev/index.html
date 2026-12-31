@@ -7092,7 +7092,7 @@ function ingest(file){
 
 /* ---- the bird's parts (model v2, 12/24): the GLB holds every part as a mesh named <part>_<NN> (body_01, beak_02, crest_01, key_01...),
    all on one skeleton. what a bird wears is joined into ONE skinned mesh (made once for each set worn), so a bird is two draws:
-   itself and its eyes. a new part put in the GLB under such a name (crest_02, flower_01, ribbon_01) needs only its number in src/bird.json.
+   itself and its eyes. a new part put in the GLB under such a name (crest_02, flower_01, ribbon_01) needs only its number in the birds repo (src/bird.json is a copy).
    a model with no such names (v1, picked by hand) is left as it is ---- */
 // who wears what (12/24, user). not named here, or a part not named: body, beak and foot 01, nothing else on
 const WEARS = {"ame": {"body": 3}, "hayate": {"body": 3}, "kuroha": {"body": 2}, "hoshi": {"body": 2}, "nagisa": {"body": 2}, "nagi": {"body": 2}, "kakko": {"body": 2, "foot": 2}, "temari": {"body": 4}, "sankou": {"body": 4}, "hisui": {"beak": 3}, "akane": {"beak": 3}, "piko": {"body": 2, "beak": 2, "foot": 2}, "akebono": {"body": 2, "beak": 2, "foot": 2}, "sakura": {"beak": 2, "foot": 2}, "nami": {"beak": 2, "foot": 2}, "mame": {"beak": 2, "foot": 2}, "kururu": {"beak": 2, "foot": 2}, "yukimi": {"beak": 2, "foot": 2}, "nadeshiko": {"beak": 2, "foot": 2}, "yuzu": {"beak": 2, "foot": 2, "crest": 1}, "kanata": {"body": 4, "beak": 2, "foot": 2}, "kuu": {"body": 2, "beak": 2, "foot": 2, "crest": 1}, "okame": {"beak": 2, "foot": 2, "crest": 1}};   /* src/bird.json, the "wears" table */
@@ -8310,7 +8310,7 @@ const Sound = (()=>{
     const o = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(REC_SRC[kind]), c=>c.charCodeAt(0))));
     const mk = ()=>({wv:'sine', hb:[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], hm:20, E:{at:6, dc:80, su:100, rl:30}, vol:100, mute:false});
     const fill = (t, q)=>{ if(q.wv) t.wv = q.wv; if(Array.isArray(q.hb)) t.hb = q.hb; if(isFinite(q.hm)) t.hm = +q.hm; const E = q.E || q.env; if(E) Object.assign(t.E, E); if(isFinite(q.vol)) t.vol = +q.vol; t.mute = !!q.mute;
-      for(const k of ['ru', 'rr', 'ji', 'nz', 'db']) if(isFinite(q[k])) t[k] = +q[k]; };   // (the roughness, 12/18: as the tool's)
+      for(const k of ['ru', 'rr', 'ji', 'nz', 'db', 'sh']) if(isFinite(q[k])) t[k] = +q[k]; };   // (the roughness, 12/18, and the subharmonics, 12/31: as the tool's)
     const voices = [mk(), mk(), mk(), mk()];
     if(Array.isArray(o.voices) && o.voices.length) o.voices.slice(0, 4).forEach((q, i)=>fill(voices[i], q || {}));
     else fill(voices[0], {wv:o.wave, hb:o.hb, hm:o.par && o.par.hm, env:o.env});   // (the tool's first form: one voice)
@@ -8358,14 +8358,18 @@ const Sound = (()=>{
       g.gain.value = 0; g.gain.setValueCurveAtTime(ga, t0, dur);
       // the roughness, as the tool makes it (torinokoe, 12/18): AM, pitch jitter, a doubled voice, noise that follows the pitch. all 0: plain
       const ru = (vo.ru || 0)/100, ji = vo.ji || 0, nz = (vo.nz || 0)/100, db = vo.db || 0;
-      if(ji > 0) o.detune.setValueCurveAtTime(recJit(dur, ji, 1), t0, dur);
+      // subharmonics (torinokoe's Sub, 12/31): every other cycle strong, then weak, at exactly half the line's own pitch (the same curve, the same shaking). 0: x as it is
+      const sm = (vo.sh || 0)/50, sub = (x, det)=>{ if(!(sm > 0)) return x; const h = oc.createOscillator(), hg = oc.createGain(), am = oc.createGain(), k = 1/Math.sqrt(1 + sm*sm/2);
+        h.frequency.setValueCurveAtTime(fc.map(f=>f/2), t0, dur); if(det) h.detune.setValueCurveAtTime(det, t0, dur); am.gain.value = k; hg.gain.value = sm*k;
+        h.connect(hg).connect(am.gain); x.connect(am); h.start(t0); h.stop(t0 + dur + .01); return am; };
+      const j1 = ji > 0 ? recJit(dur, ji, 1) : null; if(j1) o.detune.setValueCurveAtTime(j1, t0, dur);
       if(db > 0){ const o2 = oc.createOscillator(), h = oc.createGain(); o2.setPeriodicWave(pwOf(vn)); o2.frequency.setValueCurveAtTime(fc, t0, dur);
-        o2.detune.setValueCurveAtTime(recJit(dur, ji, 2).map(x=>x + db), t0, dur); h.gain.value = .5; o2.connect(h).connect(g); o2.start(t0); o2.stop(t0 + dur + .01); }
+        const j2 = recJit(dur, ji, 2).map(x=>x + db); o2.detune.setValueCurveAtTime(j2, t0, dur); h.gain.value = .5; sub(o2, j2).connect(h).connect(g); o2.start(t0); o2.stop(t0 + dur + .01); }
       let out = g;
       if(ru > 0){ const am = oc.createGain(), lf = oc.createOscillator(), lg = oc.createGain(); am.gain.value = 1 - ru/2; lf.frequency.value = vo.rr || 180; lg.gain.value = ru/2;
         lf.connect(lg).connect(am.gain); g.connect(am); out = am; lf.start(t0); lf.stop(t0 + dur + .01); }
       out.connect(bus);
-      if(db > 0){ const h = oc.createGain(); h.gain.value = .5; o.connect(h).connect(g); } else o.connect(g);
+      if(db > 0){ const h = oc.createGain(); h.gain.value = .5; sub(o, j1).connect(h).connect(g); } else sub(o, j1).connect(g);
       o.start(t0); o.stop(t0 + dur + .01);
       if(nz > 0){ const n = oc.createBufferSource(), bp = oc.createBiquadFilter(), ng = oc.createGain(); n.buffer = recNoise(oc); n.loop = true;
         bp.type = 'bandpass'; bp.Q.value = 4; bp.frequency.setValueCurveAtTime(fc, t0, dur); ng.gain.value = 0; ng.gain.setValueCurveAtTime(ga.map(x=>x*nz*4), t0, dur);
