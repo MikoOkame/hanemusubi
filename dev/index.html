@@ -858,7 +858,7 @@ const STAGES = {
     // (2027/01/01) the sky's clouds: low long banks, thin cloud over them; the light on the water; the view coming down when low over it; light on
     // the edges that stand against the sun; the grass and flowers of the island (n: how many clumps, all of them within full m)
     sky:{thin:1.1, heap:.70, pale:.72, glow:1.1, turn:.30, up:.66, shade:1.04, disc:1},
-    glint:{k:.24, down:0, sun:1}, fieldGlow:.26, camLow:{h:[4, 24], by:.13, t:2.6}, backlit:.7,
+    glint:{k:.24, down:0, sun:1}, fieldGlow:.26, close:{yaw:.66}, open:{far:22, elev:.105, up:4}, camLow:{h:[4, 24], by:.13, t:2.6}, backlit:.7,
     isleGreen:{n:9000, size:1.25, full:46, glow:.30, tint:[1.16, 1.42, 1.12], leaf:[2, 2.2, 1.55]},
   },
 };
@@ -1445,6 +1445,27 @@ vec3 skyCol(vec3 d){
   if(uSkyF.w > .002){ float q = 1. - dot(d, uSkyF.xyz); c += vec3(.80, .84, 1.)*uSkyF.w*(.75*exp(-q*46.) + .20*exp(-q*7.))*(.45 + .9*skyN(d.xz/(h + .11)*vec2(.15, .20)).r); }
   return c*(.972 + .052*skyN(vec2(az*4., el*.018 + .4)).r);                                    // the wash uneven on the paper
 }`;
+// the same sky as the waves give it back (2027/01/01): its washes, and the clouds in their masses only, a read of the noise to each. what the ripples break up needn't be painted finer (a third of skyCol's work)
+const SKY_REF_GLSL = `
+vec3 skyRef(vec3 d){
+  float h = max(d.y, 0.), el = asin(clamp(d.y, -1., 1.))*57.2958, az = atan(d.x, d.z)*.1591549;
+  vec3 c = skyWash(d), lit = mix(uGlow, vec3(1.), uSkyJ.x), sha = mix(mix(uBot, uTop, .45), vec3(.80, .77, .94)*dot(uBot, vec3(.35)), .5)*uSkyJ.w;
+  if(uSkyK.x > .001 && h > .015){ float n = skyN(d.xz/(d.y + .13)*vec2(.030, .046) + vec2(uSkyT*.0005, .2)).r*.72 + .14; c = mix(c, mix(sha, lit, .7 + .3*smoothstep(.5, .7, n)), smoothstep(.46, .66, n)*smoothstep(.02, .15, h)*uSkyK.x*.6); }
+  float ce = el/uSkyJ.z;
+  if(uSkyK.y > .001 && ce > -.5 && ce < 39.5){
+    vec4 K = textureLod(uSkyC, vec2(az + uSkyJ.y + uSkyT*.00003, max(ce, .1)/40.), 0.);
+    float al = smoothstep(-mix(.16, 1.3, K.a), mix(.16, 1.5, K.a), (K.b - .5)*3.2)*uSkyK.y, away = sin((atan(uSun.x, uSun.z)*.1591549 - az)*6.2832), low = 1. - smoothstep(.02, .30, uSun.y);
+    float li = mix(K.g, K.r, .5 + .5*away); li = smoothstep(.10, .74, mix(li, .30*li + .62*K.a + .12, low*.75));
+    vec3 cc = mix(sha, lit, li); c = mix(c, mix(cc, c, smoothstep(7., 0., el)*.5 + .10*K.a), al);
+  }
+  if(uSkyD.x > .001){
+    float n = skyN(d.xz/(h + .11)*vec2(.052, .070) + vec2(.10, .99)*uSkyD.z).r, nr = smoothstep(uSkyD.y*.8, .34, h), s = max(dot(normalize(d.xz + 1e-4), normalize(uSun.xz + 1e-4)), 0.);
+    vec3 cc = mix(mix(uTop, uBot, .30)*.90, mix(uTop, uBot, .04)*.60, mix(.45, smoothstep(.36, .62, n), nr));
+    cc = mix(cc, mix(uBot, uGlow, s*s)*.86, .34*(1. - smoothstep(.0, .09, h - uSkyD.y))); c = mix(c, cc, smoothstep(-.035, .065, h - uSkyD.y)*uSkyD.x);
+  }
+  if(uSkyF.w > .002){ float q = 1. - dot(d, uSkyF.xyz); c += vec3(.80, .84, 1.)*uSkyF.w*(.75*exp(-q*46.) + .20*exp(-q*7.))*.9; }
+  return c;
+}`;
 const SKY_U = ['uTop', 'uBot', 'uGlow', 'uSun', 'uSkyN', 'uSkyC', 'uSkyT', 'uSkyK', 'uSkyJ', 'uSkyD', 'uSkyF'];   // (what skyCol reads: whatever paints with it shares the sky's own)
 const SKY_DEF = {thin:.6, heap:.8, pale:.5, glow:1, turn:0, up:1, shade:1};
 function skyUniforms(S, sunDir){
@@ -1461,7 +1482,7 @@ function waterSky(sky, G, shal){
   for(const k of SKY_U) U[k] = sky.material.uniforms[k];
   return new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-8, uniforms:U,
     vertexShader:'varying vec3 vW; void main(){ vec4 p = modelMatrix*vec4(position, 1.); p.y += .04; vW = p.xyz; gl_Position = projectionMatrix*viewMatrix*p; }',
-    fragmentShader:'uniform float uT, uFade; uniform vec3 uK, uShore, uRimL, uHole, uRoadC; uniform sampler2D uShal; varying vec3 vW;\n' + SKY_GLSL + `
+    fragmentShader:'uniform float uT, uFade; uniform vec3 uK, uShore, uRimL, uHole, uRoadC; uniform sampler2D uShal; varying vec3 vW;\n' + SKY_GLSL + SKY_REF_GLSL + `
         void main(){
           float hole = 1.; if(uHole.z > .5){ hole = smoothstep(330., 440., length(vW.xz - uHole.xy)); if(hole < .004) discard; }   // (none under the storm's sheet of waves, which has its own)
           vec3 v = vW - cameraPosition; float D = length(v); v /= D; vec2 w = vW.xz; float far = smoothstep(500., 1150., D);
@@ -1470,7 +1491,7 @@ function waterSky(sky, G, shal){
           vec2 g = (s + s2*.7*(1. - smoothstep(25., 130., D)))*mix(1., .45, smoothstep(80., 500., D));
           vec3 r = reflect(v, normalize(vec3(-g.x*.10, 1., -g.y*.10))); r.y = max(r.y, .015); r = normalize(r);
           float fr = pow(1. - clamp(-v.y, 0., 1.), 3.4), k = mix(uK.x, uK.y, fr)*(1. - far);
-          vec3 c = skyCol(r);${G.shore !== undefined ? ' c = mix(uShore*uRimL, c, smoothstep(' + (G.rise || [.05, .26]).map(v=>v.toFixed(3)).join(', ') + ', r.y));' : ''}
+          vec3 c = skyRef(r);${G.shore !== undefined ? ' c = mix(uShore*uRimL, c, smoothstep(' + (G.rise || [.05, .26]).map(v=>v.toFixed(3)).join(', ') + ', r.y));' : ''}
           // the sun's road: broad and dim, and in it glints that come and go
           vec2 sa = normalize(uSun.xz); float side = max(dot(normalize(v.xz), sa), 0.), ang = acos(min(side, 1.))*57.2958, wide = mix(16., 6.5, fr) + (s.x + s.y)*3., road = exp(-ang*ang/(wide*wide))*(.35 + .65*fr) + .22*pow(side, 9.);
           vec3 r2 = reflect(v, normalize(vec3(-(s.x + s2.x)*.17, 1., -(s.y + s2.y)*.17))); float sp = pow(max(dot(r2, uSun), 0.), 42.);
@@ -1486,11 +1507,12 @@ function makeSky(S, sunDir){
   const sky = new THREE.Mesh(new THREE.SphereGeometry(1600, 32, 16), new THREE.ShaderMaterial({
     side:THREE.BackSide, depthWrite:false, fog:false, uniforms:skyUniforms(S, sunDir),
     vertexShader:`varying vec3 vW;
-      void main(){ vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); }`,
+      void main(){ vW=(modelMatrix*vec4(position,1.)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(vW,1.); gl_Position.z = gl_Position.w; }`,
     fragmentShader:'varying vec3 vW;\n' + SKY_GLSL + '\nvoid main(){ gl_FragColor = vec4(skyCol(normalize(vW - cameraPosition)), 1.); }'
   }));
   sky.onBeforeRender = ()=>{ sky.material.uniforms.uSkyT.value = clock.elapsedTime; };   // (the clouds drift)
-  sky.renderOrder = -2;
+  // (2027/01/01) the last of the solid things, at the very back of the depth, the hills after it: painted only where nothing stands before it (they were painted whole, then covered)
+  sky.renderOrder = 50;
   return sky;
 }
 
@@ -1504,14 +1526,14 @@ function makeHills(S){
   const hills = new THREE.Group(), sun = new THREE.Vector3(...S.sun).normalize();
   S.hills.forEach(L=>{
     const top = L.h*1.12 + 26, g = new THREE.CylinderGeometry(L.r, L.r, top + 60, 72, 1, true); g.translate(0, (top + 60)/2 - 60, 0);
-    // S.hillsBehind: drawn first and nothing hidden behind them. the rings follow the camera 1.3-1.6 km out, and on the
+    // S.hillsBehind: behind everything (drawn after the sky, at the back of the depth: 2027/01/01, first till then) and nothing hidden behind them. the rings follow the camera 1.3-1.6 km out, and on the
     // mountain the goal is 1.5 km from the start: in front of a ring that writes depth it was never seen (10/16).
     // (the sea keeps them solid: its water runs on past them)
     const mat = new THREE.MeshBasicMaterial({fog:false, side:THREE.BackSide, depthWrite:!S.hillsBehind, alphaToCoverage:true});
     mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor;   // (its edge by the screen's samples; the picture's own alpha left as it is)
     const U = {uHillN:{value:PAINT_NOISE}, uHill:{value:new THREE.Vector4(L.h, L.seed, L.bias, L.peak || 0)}, uHillW:{value:L.wood || 0}, uHillC:{value:new THREE.Color(L.col)}, uHillF:{value:new THREE.Color(S.fog)}, uHillG:{value:new THREE.Color(S.glow)}, uHillS:{value:sun}};
     mat.onBeforeCompile = sh=>{ Object.assign(sh.uniforms, U);
-      sh.vertexShader = 'varying vec3 vHill;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vHill = transformed;');
+      sh.vertexShader = 'varying vec3 vHill;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vHill = transformed;' + (S.hillsBehind ? ' gl_Position.z = gl_Position.w;' : ''));
       sh.fragmentShader = `uniform sampler2D uHillN; uniform vec4 uHill; uniform float uHillW; uniform vec3 uHillC, uHillF, uHillG, uHillS; varying vec3 vHill;
 vec4 hN(float t, float v){ return textureLod(uHillN, vec2(t, v), 0.); }
 ` + sh.fragmentShader.replace('#include <map_fragment>', `
@@ -1527,8 +1549,8 @@ vec4 hN(float t, float v){ return textureLod(uHillN, vec2(t, v), 0.); }
   vec3 col = uHillC*(1. + .16*sp + .16*(a.r - .5) + .10*(b.g - .5)); col *= 1. - .13*exp(-q/(H*.035 + 1.2));     // (the wash gathered along the crest)
   vec3 mist = mix(uHillF, uHillG, s*s*s*.55); col = mix(col, mist, clamp(smoothstep(0., H*.62 + 6., q)*(.62 + .5*(a.a - .3)) + s*s*s*.16, 0., .92));
   diffuseColor.rgb *= col; diffuseColor.a = al;`); };
-    mat.customProgramCacheKey = ()=>'hills-painted';
-    const m = new THREE.Mesh(g, mat); m.renderOrder = -1; m.userData.hill = U; hills.add(m);   // (hill: its haze and the glow on it, for a day whose light changes)
+    mat.customProgramCacheKey = ()=>'hills-painted' + (S.hillsBehind ? 1 : 0);
+    const m = new THREE.Mesh(g, mat); m.renderOrder = S.hillsBehind ? 51 : -1; m.userData.hill = U; hills.add(m);   // (hill: its haze and the glow on it, for a day whose light changes)
   });
   return hills;
 }
@@ -1990,7 +2012,7 @@ const seaStage = (()=>{
         gl_FragColor=vec4(col,1.);
       }`
   });
-  const sea = new THREE.Mesh(new THREE.PlaneGeometry(3200,3200), seaMat);
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(3200,3200), seaMat); sea.renderOrder = 42;   // (after what stands in it)
   sea.rotation.x = -Math.PI/2;
   root.add(sea);
 
@@ -2784,7 +2806,7 @@ const seaStage = (()=>{
     waterMat:seaMat, edgeWind,
     name:S.name, blob, splash, groundAt, spots, useProps,
 
-    maxFlock:S.maxFlock, rare:S.rare, landTint:S.landTint || 0, camLow:S.camLow || null, backlit:S.backlit || 0,
+    maxFlock:S.maxFlock, rare:S.rare, landTint:S.landTint || 0, open:S.open || null, close:S.close || null, camLow:S.camLow || null, backlit:S.backlit || 0,
     roost(i){ const r = isleRoosts[i % isleRoosts.length]; if(r.y===null) r.y = (groundAt(r.x,r.z) ?? 1.2) + .02; return r; },
     isGoal:(x,z)=>Math.hypot(x-S.goal[0], z-S.goal[2]) < 118,
     goal:new THREE.Vector3(...S.goal),
@@ -2828,14 +2850,15 @@ const seaStage = (()=>{
    kinds' light, shade, middle and deep colours}. to an instance: aPos where, aCol (which picture, which kind, how light, its own number), aSz (how high, when it shows: 0 always .. 1 only close by) */
 function clumpMat(o){
   const mat = new THREE.ShaderMaterial({
-      uniforms:{uMap:{value:flowerAtlas()}, uN:{value:PAINT_NOISE}, uT:{value:0}, uR:{value:o.R}, uFull:{value:o.full}, uShow:{value:1}, uFocus:{value:new THREE.Vector3()}, uSun:{value:o.sun}, uGust:{value:gustAt}, uLean:{value:new THREE.Vector4(.86, .5, .16, 0)},   // (uLean: which way the gusts bend them, how far, and how hard it blows all the time)
+      uniforms:{uMap:{value:flowerAtlas()}, uN:{value:PAINT_NOISE}, uT:{value:0}, uR:{value:o.R}, uFull:{value:o.full}, uShow:{value:1}, uFocus:{value:new THREE.Vector3()}, uSun:{value:o.sun}, uGust:{value:gustAt}, uSong:songRing, uDance:danceClear, uLean:{value:new THREE.Vector4(.86, .5, .16, 0)},   // (uLean: which way the gusts bend them, how far, and how hard it blows all the time)
                 uA:{value:o.A}, uS:{value:o.S}, uD:{value:o.D}, uM:{value:o.M},
                 uBirds:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintLight:paintU.uPaintLight, uPaintTint:paintU.uPaintTint, uFieldGlow:fieldGlow, uLandGlow:o.glow, uCloudSh:cloudSh, ...o.tree,
-                uFogC:{value:new THREE.Vector3()}, uNear:{value:100}, uFar:{value:2000}},
-      vertexShader:`attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; uniform float uT, uR, uShow, uFull; uniform vec3 uFocus, uSun, uA[5], uS[5], uD[5], uM[5]; uniform vec2 uGust; uniform vec4 uBirds[8], uLean; uniform sampler2D uN;
-        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD;
+                uFogC:{value:new THREE.Vector3()}, uNear:{value:100}, uFar:{value:2000}, ...(o.town || {})},
+      vertexShader:(o.town ? 'uniform sampler2D uTownL; uniform vec4 uTownO; uniform float uTownK; varying float vTw;\n' : '') + `attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; uniform float uT, uR, uShow, uFull; uniform vec3 uFocus, uSun, uA[5], uS[5], uD[5], uM[5]; uniform vec2 uGust; uniform vec4 uBirds[8], uLean, uDance; uniform sampler2D uN;
+        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg;
         ${CLOUD_SH_GLSL('uN')}
         ${TREE_SH_GLSL}
+        ${SONG_GLSL}
         void main(){
           vec3 toC = cameraPosition - aPos; float dc = max(length(toC.xz), .01); vec2 d = toC.xz/dc; vec3 right = vec3(d.y, 0., -d.x);
           float s = aSz.x*(1. - smoothstep(uR*.74, uR*.98, length(aPos.xz - uFocus.xz)))*smoothstep(1.3, 3.2, length(toC));   // shrinking away at the ring's edge, and right before the eye
@@ -2844,16 +2867,19 @@ function clumpMat(o){
           float g = smoothstep(.46, .68, textureLod(uN, (aPos.xz - uGust)/115., 0.).r), ph = aCol.w*40.;                       // a gust going over
           vec2 sw = right.xz*(sin(uT*1.6 + ph) + .5*sin(uT*2.7 + ph*1.7))*.035*(1. + g + 3.*uLean.w) + uLean.xy*(g*uLean.z + uLean.w*(.34 + .16*sin(uT*7. + ph))); float low = 1.;
           for(int i=0;i<8;i++){ vec4 b = uBirds[i]; if(b.w > .01){ vec2 q = aPos.xz - b.xz; float l = length(q), k = b.w*(1. - smoothstep(.7, 3.4, l)); low = min(low, 1. - .66*k); sw += q/max(l, .1)*k*.5; } }
+          vec2 sa; vSg = min(songAt(aPos.xz, sa), 1.4); sw += sa*.46; s *= 1. + .16*vSg;   /* (a song's ring going by: they lean from it, and stand up a little) */
+          if(uDance.w > .01){ vec2 q = aPos.xz - uDance.xy, c = cameraPosition.xz - uDance.xy; float along = clamp(dot(q, c)/max(dot(c, c), .01), 0., 1.), r = uDance.z*(1. - .3*along); s *= 1. - uDance.w*(.74 - .30*along)*(1. - smoothstep(r, r + 1.7, length(q - c*along))); }
           float tl = clamp(toC.y/dc, 0., 1.3)*.5; vec3 up = normalize(vec3(-d.x*tl, 1., -d.y*tl));                               // laid back a little seen from above
           vec3 p = aPos + right*position.x*s + up*position.y*s*low; p.xz += sw*position.y*position.y*s;
           int kd = int(aCol.y + .5); vA = uA[kd]; vS = mix(uS[kd], uM[kd], .7); vDp = uD[kd];
           float x = fract(aCol.w*7.3) < .5 ? uv.x : 1. - uv.x; vUv = (vec2(mod(aCol.x, 4.), 2. - floor(aCol.x*.25)) + vec2(x, uv.y))*vec2(.25, 1./3.);
           vK = vec4(uv.y, aCol.z, g, pow(max(dot(-toC/length(toC), uSun), 0.), 3.)); vSh = cloudShade(aPos.xz); vTs = treeShade(aPos.xz, textureLod(uN, aPos.xz/11., 0.));
+          ${o.town ? 'vec2 tu = (aPos.xz - uTownO.xy)*uTownO.zw; vTw = max(abs(tu.x - .5), abs(tu.y - .5)) > .499 ? 0. : textureLod(uTownL, tu, 0.).r*uTownK;' : ''}
           vec4 mv = viewMatrix*vec4(p, 1.); vD = -mv.z; gl_Position = projectionMatrix*mv;
         }`,
       // the paint: as paintCore lays it on the land (the pigment thin in the light, thick in the shade, on the paper), with the land's own glow, so clump and ground are of one piece at any hour
-      fragmentShader:`uniform sampler2D uMap; uniform vec3 uLight, uPaintLight, uPaintTint, uFogC; uniform float uNear, uFar, uFieldGlow, uLandGlow;
-        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD;
+      fragmentShader:(o.town ? 'varying float vTw;\n' : '') + `uniform sampler2D uMap; uniform vec3 uLight, uPaintLight, uPaintTint, uFogC; uniform float uNear, uFar, uFieldGlow, uLandGlow;
+        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg;
         void main(){
           vec4 t = texture2D(uMap, vUv); float y = vK.x, a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.)*smoothstep(.0, .17, y); if(a < .06) discard;
           float L = t.g; L = clamp(L + (vK.y - 1.)*.5 + .05*vK.z, 0., 1.);
@@ -2865,8 +2891,9 @@ function clumpMat(o){
           c *= vSh;
           vec3 paper = vec3(.93, .89, .82); float lum = dot(c, vec3(.3, .59, .11)); vec3 pig = clamp(vec3(lum*.70) + (c - lum)*.86, .012, 1.);
           vec3 o = paper*pow(min(pig/paper, vec3(1.)), vec3(mix(1.02, .62, L)))*uPaintLight*uPaintTint + c*uPaintTint*(uFieldGlow + uLandGlow*.9);
+          o *= 1. + vSg*smoothstep(.05, .7, y)*vec3(.92, .78, .60);                   // a song's ring going by
           vec3 kx = max(o - .62, 0.); o = min(o, vec3(.62)) + .38*(1. - exp(-kx/.38));
-          gl_FragColor = linearToOutputTexel(vec4(o, 1.)); gl_FragColor = vec4(mix(gl_FragColor.rgb*vTs, uFogC, smoothstep(uNear, uFar, vD)), a);
+          gl_FragColor = linearToOutputTexel(vec4(o, 1.)); ${o.town ? 'gl_FragColor.rgb = gl_FragColor.rgb*(1. + vTw*vec3(4.6, 2.3, .8)) + vTw*vec3(.23, .118, .036)*(.35 + .65*L);' : ''} gl_FragColor = vec4(mix(gl_FragColor.rgb*vTs, uFogC, smoothstep(uNear, uFar, vD)), a);
         }`});
     // their edges by the screen's own samples (soft, and no order to draw them in); the picture's own alpha is left as it is
     mat.alphaToCoverage = true; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor;
@@ -2887,7 +2914,7 @@ STAGES.mountain = {
   // (2027/01/01) the far land in the air, the light on the river and the lake, the clouds' and the trees' shadows, the ground's own light; the view coming down when low
   air:{cols:[0xc8e2cc, 0xb2d2e2, 0xbecdec], max:[.95, .88], spur:.17, wood:.05, mist:0xf8f5ea, floor:[24, 70, .62]},
   glint:{k:.40, down:.03, sun:.55, shore:0xa9c8b0, rise:[.10, .40]}, water:{deep:0x74b0b4, light:0xc4e2d4}, cloudSh:{k:.30, size:760, wind:[6, 2.5]}, treeSh:.55, treeShAt:[-160, -260, 1760],
-  landGlow:.24, fieldGlow:.22, landTint:.4, backlit:.5, camLow:{h:[5, 26], by:.13, t:2.6}, leaf:0x9cc682,
+  landGlow:.24, fieldGlow:.22, landTint:.4, backlit:.5, close:{yaw:2.75, elev:.31}, open:{far:14, elev:.17, up:2.8}, camLow:{h:[5, 26], by:.13, t:2.6}, leaf:0x9cc682,
   ground:{grass:0xb8d892, meadow:0xd6e29c, gravel:.75},
   sun:STAGES.sea.sun, sunColor:0xfff0dc, sunI:1.7,       // same light as the sea: the painted shadows lean the same way
   hemiSky:0xe6eef6, hemiGround:0xb8b4d6, hemiI:1.6,
@@ -2959,7 +2986,7 @@ STAGES.storm = {
   skyTop:0x75808f, skyBottom:0xc4ae9c, glow:0xe0a47a,
   sky:{thin:.5, heap:.22, pale:.15, glow:1.2, turn:.3, up:.7, deck:[1, .135, .62]},   // (2027/01/01: a low ceiling over a break of light, rain hanging far off)
   glint:{k:.62, down:0, sun:.5}, landGlow:.10, fieldGlow:.06, landTint:.45, backlit:.7, birdGlow:.1,
-  ground:{grass:0xa3c29a, meadow:0xbccba0, sand:0xd6cfc0}, camLow:{h:[5, 26], by:.12, t:2.6},
+  ground:{grass:0xa3c29a, meadow:0xbccba0, sand:0xe0dace}, beach:{y:0, wet:1}, shore:{wood:[[2.9, -3.8, .35, 2.7], [-9, 12, 2.2, 4.2], [14, 30, 1.1, 3.8], [-22, 74, .3, 4.6], [30, 92, 2.7, 3.6]], bits:[[-1, -5, 6, 26], [0, 10, 14, 34], [0, 70, 34, 60], [6, 108, 40, 60]]}, close:{to:[-1145, 2542, 5.4], side:-1}, open:{far:16, elev:.10, up:3.6}, camLow:{h:[5, 26], by:.12, t:2.6},
   fog:0x969aa2, fogNear:30, fogFar:620,
   sun:[-0.55,0.16,0.62], sunColor:0xffc8a0, sunI:.95,
   hemiSky:0xa4acbc, hemiGround:0x727085, hemiI:1.35,
@@ -3011,7 +3038,7 @@ STAGES.storm = {
   clear:{skyTop:0x091233, skyBottom:0x22366c, glow:0x5a72b4, fog:0x1b2b58, fogNear:160, fogFar:1800, sunI:1.3, sunColor:0xe2eaff,
          hemiSky:0xc6d6f8, hemiGround:0x9099ae, hemiI:1.45, seaDeep:0x13275a, seaLight:0x86a8e2, cloud:0xa4b4dc,
          stars:520, moon:{size:130, halo:520, col:0xf4f6ff},
-         land:0xc2d2f6,                                     // (2027/01/01: the moon's blue on the grass, as bright as before)
+         land:0xaecaff,                                     // (2027/01/01: the moon's blue on the grass, as bright as before)
          hillCol:0x2e4274,                                  // (the far hills, sRGB: deeper than the moonlit land, into the night's haze. 11/16, user: they stood out white)
          shaftDir:[-.3, .82, .42], shaftCol:0xe6eeff, shaftOp:.6,
          shafts:[[0, 0, 190, 1300, 1], [-90, 70, 130, 1200, .75], [85, -50, 150, 1250, .85], [-40, -150, 200, 1300, .65], [150, 110, 120, 1200, .6], [-190, -40, 110, 1150, .55]]},   // (long: their tops out of any view from the sea. 11/15, user: broader and brighter, to be seen: 2.5 times as wide, twice as strong)
@@ -3035,7 +3062,7 @@ STAGES.storm = {
             [-474,1204,'overhang',1.1],[-562,1924,'overhang',2.3]],   // (the last two: one on each islet, 10/23, user)
   // the seaside town on the far shore past the lighthouse (user, 10/20: coming from the land to a goal out at sea read
   // backwards; a town behind the lighthouse makes it a harbour to come in to). houses on its hill, seen and never reached
-  town:{x0:170, x1:1020, z0:1785, z1:2160, n:170},
+  town:{x0:170, x1:1020, z0:1785, z1:2160, n:170, hearth:26},
   bgm:'arashi',                                           // あらしのよるのうた (user, 10/20)
   text:{arriveMsg:'灯台の岬に着いた。ゆっくりしたら「渡りを終える」', arriveTitle:'嵐を抜けた',
         rareMsg:'入り江の岩に、光る羽が舞い降りた', escortMsg:n=>`灯台の下で ${n} が待っていた。歌いかけてみよう`},
@@ -3066,7 +3093,7 @@ STAGES.star = {
   sky:{thin:.30, heap:.46, pale:.06, glow:.75, turn:.40, up:.34}, nearClouds:0, ceilClouds:26,
   // the land in the dark: its far slopes in deep blue with folds in them (never lighter than the sky behind), the moon's blue on the grass; the sky and the crescent's road on the bay
   air:{cols:[0x212c4e, 0x243058, 0x2a3664], max:[.90, .86], spur:.20, wood:.10, mist:0x313d70, floor:[4, 46, .38]}, farCol:0x2c3868, landTint:.55, land:0xa9bcff, glint:{k:.40, down:.02, sun:.58, road:0xb9ccff}, ground:{grass:0x9cc49e, meadow:0xaac8ac},
-  camLow:{h:[5, 26], by:.12, t:2.6, over:[188, 214, .10]},
+  open:{far:26, elev:.16, up:5.4}, camLow:{h:[5, 26], by:.12, t:2.6, over:[188, 214, .10]},
   start:[0,0,0], goal:[200,1400],
   goalR:40,                                               // the bluff's top (10/22: the house on a bluff in the town's middle, user)
   spots:null,                                             // the stars the lone birds wait on: made from stars.constellations below
@@ -3167,9 +3194,10 @@ STAGES.flower = {
   start:[200,0,1400],                                     // (the house's balcony rail: hill.start)
   goal:[150,2250], goalR:40,                              // the knoll in the field (the house seen through the pass from its top): the day ends under its tree
   loneTrees:[{at:[300, 2205], s:1.25, bloom:true}, {at:[420, 2855], s:1.2},   // ちゅん's, こだま's (カッコウ)
-             {at:[163, 1970], s:1.3, bloom:true}, {at:[199, 1962], s:1.45, bloom:true}],   // (2027/01/01) a pair in blossom either side of the way down from the pass
+             {at:[163, 1970], s:1.3, bloom:true}, {at:[199, 1962], s:1.45, bloom:true}, {at:[441, 2643], s:1.3, bloom:true}],   // (2027/01/01) a pair in blossom either side of the way down from the pass
   camLow:{h:[5, 26], by:.17, t:2.6},                       // under 26 m over the ground the view comes down, by 10 degrees at 5 m, easing over some 3 s
   leaf:0xa6d081, bankGrass:0xd2ec98, bloom:{from:1890, share:.34, cols:[0xffa9cb, 0xffc2da, 0xffdfea]}, treeSh:.62,   // spring leaves; some of the trees in blossom; their long shadows once the sun is up
+  path:[[196, 1540], [191, 1600], [175, 1662], [188, 1728], [172, 1796], [181, 1858], [178, 1905], [181, 1966], [187, 2014], [176, 2062]],   // (2027/01/01) a footpath from the town up over the pass and down into the flowers, where it is lost
   loneRocks:[{at:[40, 2420], h:5}],                       // うたね's (ヒバリ): it sits on top (10/23, user: lost in the flowers)                    // ちゅん's tree on its hill (10/23, user: as sumi's knoll, a tree on it, ちゅん on that)
   fieldMid:[300,2350],                                    // the field's middle, off the knoll (everyone flies a loop out over it: grand)
   rainbow:{dist:850, side:205, r:480, w:40, y:-30,        // (10/23, user) a bow in the sky beyond the knoll seen from the field (the town's way: opposite the
@@ -3190,7 +3218,7 @@ STAGES.flower = {
   maxFlock:7,
   treeShape:null,
   // (2027/01/01) the lake: lighter still and its two colours nearer each other (their borders showed as dark cracks), clear at its shore, the sky and the ranges in it
-  shallow:{at:[-90, 2150, 920], m:3.4, sand:0xf4ecd4, bed:0xcfd9b6, shoal:0xa6dbe2}, mirror:{k:.86, down:.40, shore:0xb7c99a, shoal:0xd6efe6}, landTint:.6,
+  shallow:{at:[-90, 2150, 920], m:3.4, sand:0xf4ecd4, bed:0xcfd9b6, shoal:0xa6dbe2}, mirror:{k:.86, down:.40, shore:0xb7c99a, shoal:0xd6efe6, isle:{at:[441, 2643], r:[19, 7.8, 13.5], grass:0x9fc47c, trunk:0x6b4a3c, leaf:0xffa9cb}}, landTint:.6,
   seaDeep:0x93c5e4, seaLight:0xbde3ee,                    // (0x5a92b8, 0xb6dde6 till then. 11/19: lighter, as if lit from within: the water's own shader untouched, only its colours. 0x2f6a94, 0x8cc2d4)
   lighthouse:[24,-30],
   town:{x0:-150, x1:560, z0:1215, z1:1660, n:160, keep:[200,1400,58], streets:TOWN_STREETS},
@@ -3215,7 +3243,9 @@ STAGES.flower = {
   cloudArea:[-700, 600, 1700, 2600],                      // the clouds strewn over the town and the basin (x, z, how far each way)
   // the flowers: where they grow is the land's own paint (its flower mask); what grows there goes in big patches of one kind
   // (a patchwork, as Castelluccio's): the colours, and how much the ground under them takes it
-  flowers:{more:[[150, 2250, 40, 96, .46], [300, 2205, 30, 70, .40], [180, 1985, 40, 90, .34]],   // (2027/01/01: on the slopes of the knoll and of ちゅん's hill, and at the foot of the pass: a sprinkling)
+  flowers:{more:[[150, 2250, 40, 96, .46], [300, 2205, 30, 70, .40], [180, 1985, 40, 90, .34],   // (2027/01/01: on the slopes of the knoll and of ちゅん's hill, and at the foot of the pass: a sprinkling)
+      [150, 2250, 96, 168, .44], [300, 2205, 70, 140, .42], [60, 1985, 50, 140, .28], [330, 1990, 60, 150, .28], [480, 2000, 50, 140, .26], [-70, 2010, 50, 140, .26],   // (their flanks, and the ridge's side toward the field)
+      [178, 1850, 14, 70, .30], [184, 1780, 10, 60, .22], [176, 1700, 6, 50, .15], [441, 2643, 9, 26, .62]],                                      // (on the way up to the pass, more and more of them)
     drift:{at:[380, 2620], squash:1.5, thick:64, long:150, round:390}, leaf:0xc2dba6,   // (2027/01/01: the drifts round the lake; the leaves' green under the flowers, times the grass's own)
     // (2027/01/01) each kind's middle and deep tone, for the land's paint and the standing flowers (its light one is the palette's paint, below; its shade there goes into the middle one)
     mid:[0xffe486, 0xcdb4f0, 0xf7b4da, 0xf4f7f4, 0xa9c6f6], deep:[0xe8bd4e, 0x9c80d6, 0xdc7ab6, 0xc4d0dc, 0x7098e0],
@@ -3266,7 +3296,7 @@ STAGES.flower = {
 // its pink paint, the land under them its own green)
 // (meadow: what grows on its open ground round the camera: which picture, which kind's colours, up to which lot: white, yellow, a little blue, grass)
 // (the storm's cliffs: long grass lying down before the wind, a few white flowers)
-STAGES.storm.flowers = {...STAGES.flower.flowers, wild:26, more:null, drift:null, mapAt:[-300, -100], radius:150, meadow:[[10, 3, .52], [11, 3, .955], [6, 3, .98], [7, 3, 9]]};
+STAGES.storm.flowers = {...STAGES.flower.flowers, dune:[[-2.0, -8.6, 1.5, 1], [2.3, -9.8, 1.4, 1], [3.7, -2.2, 1.9, 1], [-3.9, .6, 2, 1], [15, 9, 8, .9], [-13, 15, 7, .8], [24, 34, 10, .8], [-25, 38, 11, .9], [11, -13, 7, .7], [-28, 2, 9, .7], [36, 6, 10, .8], [-10, 62, 8, .6], [19, 70, 9, .6], [44, 58, 12, .8], [-48, 72, 13, .8]], wild:26, more:null, drift:null, mapAt:[-300, -100], radius:150, meadow:[[10, 3, .52], [11, 3, .955], [6, 3, .98], [7, 3, 9]]};
 STAGES.star.flowers = {...STAGES.flower.flowers, wild:20, more:null, drift:null, mapAt:[0, 0], radius:120, meadow:[[10, 3, .56], [11, 3, .90], [6, 3, .96], [7, 3, 9]]};
 STAGES.mountain.flowers = {...STAGES.flower.flowers, goalHill:true, wild:16, more:null, drift:null, mapAt:[-120, 680],
   meadow:[[6, 3, .24], [0, 0, .33], [7, 3, .40], [8, 4, .47], [1, 0, .52], [11, 3, .80], [10, 3, 9]]};
@@ -4224,8 +4254,10 @@ function makeMountainStage(key = 'mountain'){
   const NV = LM.pos.length/3;
   const col = new Float32Array(NV*3), rock = new Float32Array(NV);
   // how thick the flowers stand: the land's own mask, and S.flowers.more over it ([x, z, r0, r1, k]: k within r0 m, thinning to nothing at r1, in clumps)
-  const flowerMore = (x, z, k)=>{ for(const [mx, mz, r0, r1, a] of (S.flowers && S.flowers.more) || []){ const d = Math.hypot(x - mx, z - mz); if(d < r1) k = Math.max(k, a*smooth(r1, r0, d)*(.35 + .65*smooth(.40, .58, fbm(x*.045 + 3, z*.045 - 7, 2)))); } return k; };
+  const gentle = (x, z)=>1 - smooth(.58, .92, Math.hypot(terrainAt(x + 5, z) - terrainAt(x - 5, z), terrainAt(x, z + 5) - terrainAt(x, z - 5))/10);   // (1 on slopes flowers would be seen well on, 0 on steep ones: the paint is laid from above and ran down them in streaks)
+  const flowerMore = (x, z, k)=>{ for(const [mx, mz, r0, r1, a] of (S.flowers && S.flowers.more) || []){ const d = Math.hypot(x - mx, z - mz); if(d < r1) k = Math.max(k, a*smooth(r1, r0, d)*(.35 + .65*smooth(.40, .58, fbm(x*.045 + 3, z*.045 - 7, 2)))*gentle(x, z)); } return k; };
   const flowerK = (x, z)=>flowerMore(x, z, maskAt(TD.flower, x, z));
+  const pathD = S.path ? (x, z)=>{ const P = S.path; if(z < P[0][1] - 6 || z > P[P.length - 1][1] + 6) return 1e3; let d = 1e3; for(let i=0;i<P.length-1;i++){ const [ax, az] = P[i], bx = P[i + 1][0] - ax, bz = P[i + 1][1] - az, h = Math.min(1, Math.max(0, ((x - ax)*bx + (z - az)*bz)/(bx*bx + bz*bz))); d = Math.min(d, Math.hypot(x - ax - bx*h, z - az - bz*h)); } return d; } : null;   // (m from the footpath's middle)
   const flw = S.flowers && TD.flower ? new Float32Array(NV) : null;   // (the flower field: how much flower grows at each corner)
   // the flower field's patchwork (S.flowers): which of its colours grows at (x, z), in big patches with ragged edges (the
   // land's paint and the flowers stood round the camera both ask it)
@@ -4269,9 +4301,10 @@ function makeMountainStage(key = 'mountain'){
      the far crest up the sky itself, so its line is the skyline. the same lines here for the trees (none stands in the sky).
      only paint: her ground and the way it is flown are as they were */
   const rimLines = S.rim ? (x, z)=>{
-    const dx = x - S.rim.at[0], dz = z - S.rim.at[1], H = S.rim.high; if(Math.hypot(dx*.8, dz) < 370 || dz < -290) return [1e4, 1e4, 1e4];   // (nothing painted on the hills inside the basin, nor on her southern ridge)
+    const dx = x - S.rim.at[0], dz = z - S.rim.at[1], H = S.rim.high; if(Math.hypot(dx*.8, dz) < 370) return [1e4, 1e4, 1e4];   // (nothing painted on the hills inside the basin, nor on her southern ridge)
+    const re = 45 + 290*smooth(.60, .85, Math.abs(Math.atan2(dx, dz))/Math.PI + .05*(pnAt((x + z)*.0016, .63, 0) - .5)); if(dz < -290) return re > 330 ? [1e4, 1e4, 1e4] : [re, re, re];   // (the ridge's ends run down: the same sum as the shader's)
     const t = Math.atan2(dx, dz)/(2*Math.PI), n = (t, v, j)=>pnAt(t, v, 0) + (pnAt(t*6, v + .31, 1) - .5)*j;
-    const a = H[0][0] + H[0][1]*n(t*7, .13, .30), b = H[1][0] + H[1][1]*n(t*6, .47, .16), c = H[2][0] + H[2][1]*(1 - Math.abs(n(t*4, .79, .05)*2 - 1)); return [a, b, Math.max(a, b, c)];
+    const a = H[0][0] + H[0][1]*n(t*7, .13, .30), b = H[1][0] + H[1][1]*n(t*6, .47, .16), c = H[2][0] + H[2][1]*(1 - Math.abs(n(t*4, .79, .05)*2 - 1)); return [dz < -210 ? Math.min(a, re) : a, b, Math.max(a, b, c)];
   } : null;
   function paintLand(lift){
     const c = new THREE.Color();
@@ -4298,7 +4331,7 @@ function makeMountainStage(key = 'mountain'){
     }
     if(land){ land.geometry.attributes.color.needsUpdate = true; land.geometry.attributes.aRock.needsUpdate = true; if(flw) land.geometry.attributes.aFlw.needsUpdate = true; }
   }
-  let land = null;
+  let land = null, beachU = null;
   const landGlowU = {value:S.landGlow || 0};   // (S.landGlow: the dawn eases it in)
   const poolU = makePoolU();                    // (the shafts' light on the land and the trees: makeShafts' days fill it)
   // the chart of the trees' shadows (treeShade fills it): S.treeShAt the corner (x, z) and side of the land it covers
@@ -4338,17 +4371,20 @@ function makeMountainStage(key = 'mountain'){
       FLW_TUNE = {S, FU, PL, GR, GHI, repaint:()=>paintLand(GROUND_LIFT)};   // (the dev build's colour panel works on these: flwTune)
       const RM = S.rim, RU = RM ? {uRim:{value:new THREE.Vector4(RM.at[0], RM.at[1], 1, RM.from)}, uRimH:{value:RM.high.map(h=>new THREE.Vector2(h[0], h[1]))}, uRimC:{value:RM.cols.map(c=>new THREE.Color(c))}, uRimL:paintU.uPaintLight} : null;
       const f = mat.onBeforeCompile, key = mat.customProgramCacheKey;
-      mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, FU); if(RM){ Object.assign(sh.uniforms, RU); for(const k of SKY_U) sh.uniforms[k] = sky.material.uniforms[k]; }
+      mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, FU, {uSong:songRing}); if(RM){ Object.assign(sh.uniforms, RU); for(const k of SKY_U) sh.uniforms[k] = sky.material.uniforms[k]; }
         sh.vertexShader = 'attribute float aFlw; varying float vFK;\n' + sh.vertexShader.replace('#include <color_vertex>', '#include <color_vertex>\n  vFK = aFlw;');
-        sh.fragmentShader = FLOWER_PAINT_GLSL + (RM ? SKY_GLSL + RIM_GLSL : '') + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= flowerPaint(vColor.rgb, vShPos, vFK, 1./max(cT, vec3(.08)));')
-          .replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'gl_FragColor.rgb *= treeShade(vShPos.xz, texture2D(uFlwNoise, vShPos.xz/11.));\n  gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );' + (RM ? '\n  gl_FragColor.rgb = rimOver(gl_FragColor.rgb, vShPos);' : '')); };
-      mat.customProgramCacheKey = ()=>key() + '-flw7';
+        sh.fragmentShader = SONG_GLSL + '\n' + FLOWER_PAINT_GLSL + (S.path ? '\n' + PATH_GLSL(S.path) : '') + (RM ? SKY_GLSL + RIM_GLSL : '') + sh.fragmentShader.replace('#include <color_fragment>', 'diffuseColor.rgb *= flowerPaint(vColor.rgb, vShPos, vFK, 1./max(cT, vec3(.08)));' + (S.path ? '\n  diffuseColor.rgb = pathOver(diffuseColor.rgb, vShPos.xz);' : ''))
+          .replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'gl_FragColor.rgb *= treeShade(vShPos.xz, texture2D(uFlwNoise, vShPos.xz/11.));\n  { vec2 sa; float sg = min(songAt(vShPos.xz, sa), 1.4); gl_FragColor.rgb += (gl_FragColor.rgb*.34 + vec3(.05, .042, .03))*sg; }\n  gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );' + (RM ? '\n  gl_FragColor.rgb = rimOver(gl_FragColor.rgb, vShPos);' : '')); };
+      mat.customProgramCacheKey = ()=>key() + '-flw9';
     }
     if(!flw && (S.air || S.treeSh)){ const A = S.air, f = mat.onBeforeCompile, key = mat.customProgramCacheKey, AU = Object.assign({uBrushA:{value:PAINT_NOISE}}, treeShU, A ? {uAir:airU.k, uAirC:airU.c, uAirM:airU.m, uAirY:{value:new THREE.Vector3(...A.floor)}, uAirS:{value:sunDir}} : {});
       mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, AU);
         if(townU) Object.assign(sh.uniforms, townU);
         sh.fragmentShader = TREE_SH_GLSL + '\n' + (A ? AIR_GLSL : 'uniform sampler2D uBrushA;') + '\n' + (townU ? TOWN_GLSL : '') + sh.fragmentShader.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'gl_FragColor.rgb *= treeShade(vShPos.xz, texture2D(uBrushA, vShPos.xz/11.));\n  ' + (townU ? 'gl_FragColor.rgb = townLight(gl_FragColor.rgb, vShPos.xz);\n  ' : '') + (A ? 'gl_FragColor.rgb = airOver(gl_FragColor.rgb, vShPos, normalize(vTriN), fogFactor, vRock);' : 'gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );')); };
       mat.customProgramCacheKey = ()=>key() + '-air' + (A ? 1 : 0) + (townU ? 't' : ''); mat.userData.air = airU; }
+    if(S.beach && LM.sand){ const f = mat.onBeforeCompile, key = mat.customProgramCacheKey, su = sky.material.uniforms; beachU = {uBch:{value:new THREE.Vector4(0, S.beach.y || 0, S.beach.wet ?? 1, 0)}, uBchT:su.uTop, uBchB:su.uBot, uBchG:su.uGlow, uBchS:su.uSun};
+      mat.onBeforeCompile = sh=>{ f(sh); Object.assign(sh.uniforms, beachU); sh.fragmentShader = sh.fragmentShader.replace('void main() {', BEACH_GLSL + '\nvoid main() {').replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );', 'gl_FragColor.rgb = beachOver(gl_FragColor.rgb, vShPos, normalize(vTriN), vSand);\n  gl_FragColor.rgb = mix( gl_FragColor.rgb, farTint, fogFactor );'); };
+      mat.customProgramCacheKey = ()=>key() + '-bch'; }
     withPools(mat, poolU);
     if(S.landGlow){
       const f = mat.onBeforeCompile, key = mat.customProgramCacheKey;
@@ -4357,6 +4393,7 @@ function makeMountainStage(key = 'mountain'){
       mat.customProgramCacheKey = ()=>key() + '-glw';
     }
     const m = new THREE.Mesh(g, mat);
+    m.renderOrder = 40;   // (2027/01/01: after all that stands on it, so that its paint, the dearest of all, is laid only where it shows; then the water 42, the sky 50, the far hills 51)
     root.add(m);
     return m;
   })();
@@ -4416,7 +4453,7 @@ function makeMountainStage(key = 'mountain'){
     U.uShalO.value = 1e6; U.uRipO.value.set(1e6, 1e6);
     U.uFog.value = srgb(S.fog); U.uGlow.value = srgb(S.glow); U.uSun.value = new THREE.Vector3(...S.sun).normalize();
     if(S.water){ U.uDeep = {value:srgb(S.water.deep)}; U.uLight = {value:srgb(S.water.light)}; }   // (this land's own water: only its colours)
-    const m = new THREE.Mesh(g, mat);
+    const m = new THREE.Mesh(g, mat); m.renderOrder = 42;
     root.add(m);
     return m;
   })();
@@ -4432,20 +4469,21 @@ function makeMountainStage(key = 'mountain'){
       for(let j=Math.floor((sz - O)*q), j1=Math.min(N - 2, Math.floor((sz + sw - O)*q)); j<j1; j++) for(let i=Math.max(1, Math.floor((sx - O)*q)), i1=Math.min(N - 2, Math.floor((sx + sw - O)*q)); i<i1; i++) px[j*N + i] = 255*(1 - smooth(-.2, S.shallow.m, LAKE.y - terrainAt(O + (i + .5)/q, O + (j + .5)/q)));
       const t = new THREE.DataTexture(px, N, N, THREE.RedFormat); t.unpackAlignment = 1; t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
       V.uShal = {value:t}; V.uShalO = {value:O}; V.uShalL = {value:L}; V.uSand = {value:srgb(S.shallow.sand)}; V.uBed = {value:srgb(S.shallow.bed)}; V.uShoal = {value:srgb(S.shallow.shoal)}; }
-    const m = new THREE.Mesh(g, mat); m.position.set((LAKE.x0 + LAKE.x1)/2, LAKE.y, (LAKE.z0 + LAKE.z1)/2);
+    const m = new THREE.Mesh(g, mat); m.position.set((LAKE.x0 + LAKE.x1)/2, LAKE.y, (LAKE.z0 + LAKE.z1)/2); m.renderOrder = 42;
     root.add(m); return m;
   })() : null;
   /* the lake as a mirror (S.mirror, 2027/01/01): a thin sheet lying on the water (whose shader is untouched) with the sky, its clouds and the
      painted ranges upside down in it, stirred by small waves; hardly there looking down into it, nearly all of it looking along it. where
      it is shallow the water shows. mirror: {k: how much at most, down: straight down} */
-  const lakeSky = LAKE && S.mirror && S.rim ? (()=>{
+  const lakeSky = LAKE && S.mirror && S.rim ? (()=>{ const IS = S.mirror.isle;
     const U = {uT:{value:0}, uFlwNoise:{value:PAINT_NOISE}, uRim:{value:new THREE.Vector4(S.rim.at[0], S.rim.at[1], 1, S.rim.from)}, uRimH:{value:S.rim.high.map(h=>new THREE.Vector2(h[0], h[1]))}, uRimC:{value:S.rim.cols.map(c=>new THREE.Color(c))}, uRimL:paintU.uPaintLight,
+      ...(IS ? {uIs:{value:new THREE.Vector4(IS.at[0], IS.at[1], Math.max(IS.r[0], IS.r[2]) + 5, 0)}, uIsR:{value:new THREE.Vector3(...IS.r)}, uIsG:{value:new THREE.Color(IS.grass)}, uIsT:{value:new THREE.Color(IS.trunk)}, uIsL:{value:new THREE.Color(IS.leaf)}, uIsS:{value:Array.from({length:9}, ()=>new THREE.Vector4(0, -99, 0, 1))}, uIsY:{value:new Float32Array(9).fill(1)}} : {}),
       uK:{value:new THREE.Vector2(S.mirror.down, S.mirror.k)}, uShore:{value:new THREE.Color(S.mirror.shore)}, uShoal:{value:new THREE.Color(S.mirror.shoal)}};
     for(const k of SKY_U) U[k] = sky.material.uniforms[k];
     if(S.shallow) for(const k of ['uShal', 'uShalO', 'uShalL']) U[k] = lakeMesh.material.uniforms[k];
     const mat = new THREE.ShaderMaterial({transparent:true, depthWrite:false, fog:false, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-8, uniforms:U,
       vertexShader:'varying vec3 vW; void main(){ vW = (modelMatrix*vec4(position, 1.)).xyz; gl_Position = projectionMatrix*viewMatrix*vec4(vW, 1.); }',
-      fragmentShader:'uniform sampler2D uFlwNoise' + (S.shallow ? ', uShal; uniform float uShalO, uShalL' : '') + '; uniform float uT; uniform vec2 uK; uniform vec3 uShore, uShoal; varying vec3 vW;\n' + SKY_GLSL + RIM_GLSL + `
+      fragmentShader:'uniform sampler2D uFlwNoise' + (S.shallow ? ', uShal; uniform float uShalO, uShalL' : '') + '; uniform float uT; uniform vec2 uK; uniform vec3 uShore, uShoal; varying vec3 vW;\n' + (IS ? 'uniform vec4 uIs, uIsS[9]; uniform vec3 uIsR, uIsG, uIsT, uIsL; uniform float uIsY[9];\n' : '') + SKY_GLSL + RIM_GLSL + `
         void main(){
           vec3 v = vW - cameraPosition; float D = length(v); v /= D; vec2 w = vW.xz;
           vec2 s = texture2D(uFlwNoise, w/vec2(52., 27.) + uT*vec2(.010, .005)).rg + texture2D(uFlwNoise, w.yx/33. - uT*vec2(.006, .010)).gr - 1.;
@@ -4455,10 +4493,26 @@ function makeMountainStage(key = 'mountain'){
           // what stands that way: the sky, or the basin's wall where the ray meets it (an oval round its middle)
           vec2 q = (w - uRim.xy)*vec2(.8, 1.), h = r.xz*vec2(.8, 1.); float A = dot(h, h), B = dot(q, h), C = dot(q, q) - 462.*462., t = (-B + sqrt(max(B*B - A*C, 0.)))/max(A, 1e-4);
           vec3 hit = vW + r*t, sky = skyCol(r), c = mix(linearToOutputTexel(vec4(uShore*uRimL*1.72, 1.)).rgb, sky, smoothstep(24., 40., hit.y)); c = mix(sky, rimOver(c, hit), smoothstep(0., -30000., C));   // (outside the basin, the bay to the south: only the sky)
+          ${IS ? `// (mirror.isle: the islet and the tree on it, upside down in the water round it. uIs: where, how far out, the trunk's thickness; uIsS, uIsY: the tree's crown, a ball to each bough)
+          { vec3 rr = reflect(v, n); rr.y = max(rr.y, .015); rr = normalize(rr); float lh = length(rr.xz); vec2 e = w - uIs.xy, hd = rr.xz/max(lh, 1e-4); float al = -dot(e, hd), of = length(e + hd*al);
+            if(uIs.w > .01 && al > 0. && of < uIs.z && al < 260.){ float yt = al/max(lh, 1e-4)*rr.y; vec3 mc = uIsT*1.1; float ma = (1. - smoothstep(uIs.w*.75, uIs.w*1.25 + al*.004, of))*(1. - smoothstep(uIsS[0].y - 1., uIsS[0].y + 1., yt));
+              for(int i=0;i<9;i++){ vec3 rd = vec3(uIsS[i].w, uIsY[i], uIsS[i].w), o = (vW - uIsS[i].xyz)/rd, dd = rr/rd; float a = dot(dd, dd), b = dot(o, dd), m2 = dot(o, o) - b*b/a, a1 = 1. - smoothstep(.78, 1.04, m2); float ny = clamp(o.y - dd.y*b/a, -1., 1.); mc = mix(mc, uIsL*(.90 + .16*ny), a1); ma = max(ma, a1); }
+              vec3 o = (vW - vec3(uIs.x, 0., uIs.y))/uIsR, dd = rr/uIsR; float a = dot(dd, dd), b = dot(o, dd), a1 = (1. - smoothstep(.86, 1.02, dot(o, o) - b*b/a)); mc = mix(mc, uIsG, a1); ma = max(ma, a1);
+              c = mix(c, linearToOutputTexel(vec4(mc*uRimL*1.72, 1.)).rgb, ma*.92*(1. - smoothstep(150., 260., al))); } }` : ''}
           float down = -v.y, fr = pow(1. - clamp(down, 0., 1.), 3.2), k = mix(uK.x, uK.y, fr);
           float gl = pow(max(dot(r, uSun), 0.), 220.)*smoothstep(.52, .70, texture2D(uFlwNoise, w/3.1 + uT*.05).b); c += vec3(1., .95, .82)*gl*.8;   // glints under the sun
           ${S.shallow ? `vec2 su = (w - uShalO)/uShalL; float sh = texture2D(uShal, su).r, fa = smoothstep(45., 150., D);
           c = mix(c, linearToOutputTexel(vec4(mix(uShoal, vec3(.90, .84, .66), smoothstep(.62, 1., sh))*uRimL*1.72, 1.)).rgb, smoothstep(.02, .6, sh)*fa); k = mix(k*(1. - .85*smoothstep(.05, .75, sh)), 1., fa*smoothstep(.02, .3, sh));   // (from afar the shallows as one clear wash: the net of light on their floor sparkled like noise)` : ''}
+          // where the wind ruffles it and where it lies still: long lanes, a little darker and lighter
+          vec2 wd = vec2(w.x*.86 + w.y*.51, w.y*.86 - w.x*.51); float lane = texture2D(uFlwNoise, wd/vec2(310., 74.) + uT*vec2(.0022, .0009)).r*.7 + texture2D(uFlwNoise, wd/vec2(120., 23.) - uT*vec2(.004, .0012)).g*.3; lane = smoothstep(.40, .60, lane);
+          c *= .955 + .09*lane; k = clamp(k*(.84 + .28*lane), 0., 1.);
+          // petals afloat, gathered by the wind in long winding streams (花筏), a few on their own between: one by one close by, dabs of them further off
+          { vec2 p = w + uT*vec2(.26, .11); vec4 r0 = texture2D(uFlwNoise, p/330. + .13), r1 = texture2D(uFlwNoise, p/96. + .41); float ri = 1. - abs((r0.r*.72 + r1.r*.28 - .5)*5.6), raft = smoothstep(.12, .86, ri + (r1.g - .5)*.9)*smoothstep(.40, .56, r0.a*.6 + r1.a*.4);${IS ? ' raft = max(raft, (1. - smoothstep(14., 52., length(w - uIs.xy) + 26.*(r1.r - .5)))*.42);' : ''}
+            float nr = 1. - smoothstep(26., 62., D), fa = 1. - smoothstep(320., 620., D); vec3 lt = uRimL*1.72; float pe = 0.; vec3 pc = vec3(1.);
+            if(nr > .01) for(int i=0;i<2;i++){ float s0 = i == 0 ? .52 : .74; vec2 g = (i == 0 ? p : vec2(p.x*.74 - p.y*.67, p.x*.67 + p.y*.74))/s0, id = floor(g), q = fract(g) - .5; vec4 h = textureLod(uFlwNoise, (id + .5)/256., 0.); float h1 = fract(h.b*41.3 + h.g*17.1), h2 = fract(h.b*91.7 + h.r*29.3), an = h1*6.28;
+              q -= (vec2(h1, h2) - .5)*.44; q = vec2(q.x*cos(an) - q.y*sin(an), q.x*sin(an) + q.y*cos(an)); float X = q.x/.27, Y = q.y/(.175*(1. + .42*X)), l = sqrt(X*X + Y*Y) + .55*(1. - smoothstep(.0, .055, abs(q.y)))*smoothstep(.45, 1., X), aa = fwidth(g.x)*2.6 + .05, on = step(fract(h2*7.1 + h1*3.3), .025 + raft*.80); float a = on*(1. - smoothstep(1. - aa, 1. + aa, l)); pc = mix(pc, mix(vec3(.90, .50, .62), vec3(1., .88, .91), clamp(h2*.75 + .16 + .22*X, 0., 1.))*(.92 + .16*h1), a); pe = max(pe, a); }
+            float dab = smoothstep(.40, .64, texture2D(uFlwNoise, p/9.5).g*.6 + texture2D(uFlwNoise, p/3.7).b*.4), fb = raft*(.24 + .66*dab)*fa; vec3 fc = mix(vec3(.93, .62, .71), vec3(1., .88, .91), dab);
+            float a = mix(fb, pe, nr); c = mix(c, linearToOutputTexel(vec4(mix(fc, pc, nr)*lt*.96, 1.)).rgb, a); k = max(k, a); }
           gl_FragColor = vec4(c, k);
         }`});
     const m = new THREE.Mesh(lakeMesh.geometry, mat); m.position.copy(lakeMesh.position); m.position.y += .04; m.renderOrder = 1; root.add(m); return m;
@@ -4920,6 +4974,7 @@ function makeMountainStage(key = 'mountain'){
       if(_tn.y < .6 || waterAt(px, pz) !== null || maskAt(TD.rock, px, pz) > .5 || maskAt(TD.nogo, px, pz) > .5) return false;
       if(Math.hypot(px-START.x, pz-START.z) < 14 || Math.hypot(px-GOAL.x, pz-GOAL.z) < Math.max(GOAL_R + 6, (S.bushes && S.bushes.goalClear) || 0) || inStartView(px, pz, 5)) return false;
       if(spots.some(sp=>Math.hypot(px-sp.x0, pz-sp.z0) < 8)) return false;
+      if(rimLines && h > rimLines(px, pz)[0] - 3) return false;   // (nor in the sky or on the ranges painted over the far slopes)
       if(treeTopAt(px, pz) !== null || keepClear(px, pz) || bushes.some(b=>Math.hypot(b.x-px, b.z-pz) < 4.5*BK)) return false;
       if(rockAt.some(r=>Math.hypot(px-r.x, pz-r.z) < r.r*.75)) return false;                   // not inside the rock
       bushes.push({x:px, y:h - .05, z:pz, s:(.85 + rnd()*.3)*BK, k:Math.floor(hsh(bushes.length, 29)*Math.max(1, bushKinds.length))});
@@ -5037,7 +5092,7 @@ function makeMountainStage(key = 'mountain'){
       o.traverse(c=>{ if(c.isMesh) c.material = stoneMat; });
       o.rotation.y = rot; o.scale.setScalar(k*SIZE.prop); o.updateMatrixWorld(true);   // (11/12: a little bigger)
       const fb = new THREE.Box3().setFromObject(o), rr = Math.max(fb.max.x-fb.min.x, fb.max.z-fb.min.z)*.45;
-      const h = terrainAt(x, z); let lo = h, hi = h;
+      const h = terrainAt(x, z); let lo = h, hi = h; if(!steepOk && rimLines && h > rimLines(x, z)[0] - 3) return false;
       for(let q=0;q<12;q++){ const a = q/12*Math.PI*2; for(const f of [.5, 1]){ const g = terrainAt(x + Math.cos(a)*rr*f, z + Math.sin(a)*rr*f); lo = Math.min(lo, g); hi = Math.max(hi, g); } }
       if(!steepOk && hi - lo > rr*1.15) return false;
       o.position.set(x, Math.min(lo - .4, yAt ?? Infinity), z);
@@ -5497,7 +5552,7 @@ function makeMountainStage(key = 'mountain'){
     const knob = inked(new THREE.SphereGeometry(.45, 10, 6), paint(LH.blue), .15); knob.position.y = TOWER + 6.5; lh.add(knob);
     // the town: plain houses (a box and a gabled roof, the colours of 音綴り's town), instanced, fronts to the bay; at night
     // their windows light up (the windows ignore the fog: the town's lights show from far off as the night comes)
-    let windows = null, lamps = null; const lampAt = [], homes = [];   // (lampAt: every lamp, x y z; homes: every house, where its front is lit)
+    let windows = null, lamps = null, hearths = null, houses = null; const lampAt = [], homes = [];   // (lampAt: every lamp, x y z; homes: every house, where its front is lit)
     if(S.town){
       const T = S.town, list = [], taken = new Set();
       let sd = 5; const r = ()=>{ sd = (sd*16807) % 2147483647; return sd/2147483647; };
@@ -5548,7 +5603,12 @@ function makeMountainStage(key = 'mountain'){
       const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.Float32BufferAttribute(lampAt.flatMap(l=>[l[0], l[1], l[2]]), 3)); lg.setAttribute('color', new THREE.Float32BufferAttribute(lampAt.flatMap(l=>[l[3], l[3], l[3]]), 3));
       const lampMat = new THREE.PointsMaterial({map:dotTex(32, d=>{ const a = Math.max(0, 1 - d); return [255, 226, 160, 255*a*a]; }), size:12.6, sizeAttenuation:true, vertexColors:true, transparent:true, opacity:.4, depthWrite:false, fog:false, blending:THREE.AdditiveBlending});
       { const m = new THREE.Points(lg, lampMat); m.frustumCulled = false; root.add(m); }
-      lamps = lampMat;
+      lamps = lampMat; houses = [walls.material, roofs.material];
+      // (S.town.hearth, 2027/01/01: the storm's) a warm glow at every house's front, to be seen from over the strait where a window is less than a pixel
+      if(T.hearth){ const g = new THREE.BufferGeometry(), p = [], c = []; homes.forEach((h, i)=>{ const k = .45 + .55*((i*37 % 23)/22); p.push(h.x, h.y + 3, h.z); c.push(k, k*(.86 + .14*(i*11 % 7)/6), k*(.62 + .30*(i*7 % 5)/4)); });
+        g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+        hearths = new THREE.PointsMaterial({map:dotTex(32, d=>{ const a = Math.max(0, 1 - d); return [255, 168, 78, 255*a*a*(.45 + .55*a)]; }), size:T.hearth, sizeAttenuation:true, vertexColors:true, transparent:true, opacity:0, depthWrite:false, fog:false, blending:THREE.AdditiveBlending});
+        const m = new THREE.Points(g, hearths); m.frustumCulled = false; root.add(m); }
     }
     // the light's soft halo round the lamp room
     const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:dotTex(64, d=>{ const a = Math.max(0, 1 - d); return [255, 226, 160, 255*a*a]; }),
@@ -5571,13 +5631,13 @@ function makeMountainStage(key = 'mountain'){
       const g = new THREE.PlaneGeometry(260, 22); g.translate(130, 0, 0);    // from the lamp outward
       const m = new THREE.Mesh(g, beamMat); m.rotation.y = dir > 0 ? 0 : Math.PI; m.rotation.x = flat ? Math.PI/2 : 0; sweep.add(m);
     }
-    return {sweep, beamMat, halo, windows, lamps, lampAt, homes};
+    return {sweep, beamMat, halo, windows, lamps, lampAt, homes, hearths, houses};
   }
   /* ---- the storm (S.storm): the lighthouse on the goal, the shelters, the weather's waves, rain, lightning, and the dusk
      deepening as the flock gets on. the flight and the hawks ask it through stage.storm (stormTick) ---- */
   if(S.storm) storm = (()=>{
     const P = S.storm, N = S.night;
-    const {sweep, beamMat, halo, windows, lamps} = makeLighthouseAndTown(GOAL);
+    const {sweep, beamMat, halo, windows, lamps, hearths, houses} = makeLighthouseAndTown(GOAL);
     // the shelters (drawn in code until the author's models come): a rock roof on two rocks.
     // a bird inside one (under its roof, within its reach) is out of the wind
     const shelters = (S.shelters || []).map(([x, z, , rot = 0])=>{
@@ -5871,8 +5931,11 @@ function makeMountainStage(key = 'mountain'){
         // the far land's haze goes the way of the night's fog (as written: sRGB numbers, like the literal it replaced)
         _c1.copy(_fog).convertLinearToSRGB(); farTintU.value.copy(farA).lerp(_v3.set(_c1.r, _c1.g, _c1.b), Math.max(n, c));
         sweep.rotation.y += dt*.7; beamMat.opacity = .1 + .25*n; halo.material.opacity = .35 + .5*n;
-        if(windows) windows.material.opacity = .3 + .65*n;
-        if(lamps) lamps.opacity = .4 + .55*n;
+        const lit = Math.max(n, c);                         // (the town's lights: with the dusk, or with the clear night by the light, however few have come)
+        if(windows) windows.material.opacity = .3 + .65*lit;
+        if(lamps) lamps.opacity = .4 + .55*lit;
+        if(hearths) hearths.opacity = .15 + .85*lit;
+        if(houses) for(const m of houses) m.color.setRGB(1 - .72*lit, 1 - .66*lit, 1 - .44*lit);   // (their walls in the dark, the lights in them standing out: they were pale boxes under the moon)
         // the water (the bay, the sea and the stream): darker as night comes, hazed with the storm's own fog
         _c1.copy(_fog).convertLinearToSRGB();
         for(const m of [water, lakeMesh]) if(m){ const W = m.material.uniforms;
@@ -6049,7 +6112,8 @@ function makeMountainStage(key = 'mountain'){
     { const T = S.town, X = T.x0 - 60, Z = T.z0 - 70, LX = T.x1 - T.x0 + 120, LZ = T.z1 - T.z0 + 130, W = 256, H = 176, f = new Float32Array(W*H), spot = (x, z, r, k)=>{ const i0 = Math.max(0, Math.floor((x - r*2.2 - X)/LX*W)), i1 = Math.min(W - 1, Math.ceil((x + r*2.2 - X)/LX*W)), j0 = Math.max(0, Math.floor((z - r*2.2 - Z)/LZ*H)), j1 = Math.min(H - 1, Math.ceil((z + r*2.2 - Z)/LZ*H));
         for(let j=j0;j<=j1;j++) for(let i=i0;i<=i1;i++){ const dx = X + (i + .5)/W*LX - x, dz = Z + (j + .5)/H*LZ - z; f[j*W + i] += k*Math.exp(-(dx*dx + dz*dz)/(r*r)); } };
       for(const h of LT.homes){ spot(h.x, h.z, 6.5, .62); spot(h.x, h.z, 17, .16); } for(const [x, , z, k] of LT.lampAt) spot(x, z, k > .9 ? 11 : 8.5, .55*k + .1); spot(S.goal[0], S.goal[1], 27, .5);
-      const px = new Uint8Array(W*H*4); for(let i=0;i<W*H;i++) px[i*4] = 255*(1 - Math.exp(-f[i]*1.15)); const t = new THREE.DataTexture(px, W, H); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; townU.uTownL.value = t; townU.uTownO.value.set(X, Z, 1/LX, 1/LZ); townU.uTownK.value = 1; }
+      const px = new Uint8Array(W*H*4); for(let i=0;i<W*H;i++) px[i*4] = 255*(1 - Math.exp(-f[i]*1.15));
+      for(let j=0;j<H;j++) for(let i=0;i<W;i++){ const x = X + (i + .5)/W*LX, z = Z + (j + .5)/H*LZ; let d = 12; for(const L of T.streets || []) for(let q=0;q<L.length-1;q++){ const [ax, az] = L[q], bx = L[q + 1][0] - ax, bz = L[q + 1][1] - az, h = Math.min(1, Math.max(0, ((x - ax)*bx + (z - az)*bz)/(bx*bx + bz*bz))); d = Math.min(d, Math.hypot(x - ax - bx*h, z - az - bz*h)); } px[(j*W + i)*4 + 1] = 255*d/12; }   /* (g: how far from a street, 12 m at most) */ const t = new THREE.DataTexture(px, W, H); t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true; townU.uTownL.value = t; townU.uTownO.value.set(X, Z, 1/LX, 1/LZ); townU.uTownK.value = 1; }
     // the lamps in the bay (2027/01/01): under each along the front a long broken streak on the water, toward whoever looks, as long as small waves throw it
     { const L = LT.lampAt.filter(l=>l[3] > .9).map(([x, y, z])=>[x, z, y, .75 + .4*Math.abs(Math.sin(x*12.9))]); for(const h of LT.homes) if(h.y < 16) L.push([h.x, h.z, h.y + 3, .34]); L.push([S.goal[0], S.goal[1], hill.at.y + 6, .9], [hill.TOWER.x, hill.TOWER.z, hill.TOWER.y0 + 25, .8]); for(let x = S.town.x0 + 40; x < S.town.x1; x += 85) L.push([x, S.town.z0, 5, -.10]);   // (under nought: a broad one, the town's glow along the shore)
       const b = new THREE.PlaneGeometry(2, 1, 1, 10).translate(0, .5, 0), g = new THREE.InstancedBufferGeometry(); g.index = b.index; g.setAttribute('position', b.attributes.position); g.setAttribute('aL', new THREE.InstancedBufferAttribute(new Float32Array(L.flat()), 4)); g.instanceCount = L.length;
@@ -6578,7 +6642,7 @@ function makeMountainStage(key = 'mountain'){
     });
     // the colours: a kind's light one is the land's paint for it (the same objects as the land's: the dev build's panel turns both), its deep one its own (cols)
     const PL = FL.palettes[FL.pal], own = FLW_TUNE && FLW_TUNE.S === S ? FLW_TUNE.FU : null;
-    const col = L=>L.map(c=>new THREE.Color(c)), five = f=>[0, 1, 2, 3, 4].map(f), mat = clumpMat({R, full:FULL, sun:sunDir, glow:landGlowU, tree:treeShU, D:col(FL.deep), M:col(FL.mid),
+    const col = L=>L.map(c=>new THREE.Color(c)), five = f=>[0, 1, 2, 3, 4].map(f), mat = clumpMat({R, full:FULL, sun:sunDir, glow:landGlowU, tree:treeShU, town:townU, D:col(FL.deep), M:col(FL.mid),
       A:five(i=>own ? own['uFlw' + i].value : new THREE.Color(PL.paint[i])), S:five(i=>own ? own['uFls' + i].value : new THREE.Color(PL.shade[i]))});
     let front = bufs[0], job = null;
     const mesh = new THREE.Mesh(front.g, mat); mesh.frustumCulled = false; root.add(mesh);
@@ -6586,6 +6650,7 @@ function makeMountainStage(key = 'mountain'){
     const hh = (a, b, c)=>{ const t = Math.sin(a*127.1 + b*311.7 + c*74.7)*43758.5453; return t - Math.floor(t); };
     // the mountain's open ground: not her bare rock, nor out of bounds, nor in the water
     const meadowAt = (x, z)=>maskAt(TD.rock, x, z) < .3 && maskAt(TD.nogo, x, z) < .3 && waterAt(x, z) === null;
+    const duneK = (x, z, o = 0)=>{ let k = 0; for(const [dx, dz, r, a] of FL.dune) k = Math.max(k, a*(1 - smooth(r*.45 + o, r + o, Math.hypot(x - dx, z - dz)))); return k; };   // (FL.dune: tufts on the sand, [x, z, how far out, how thick])
     // lay the ring about (fx, fz) into B, a row of cells at a time (a generator: the caller decides how much a frame). (cx, cz): the camera, for how many to a cell
     function* lay(fx, fz, B, cx, cz){
       const {aPos, aCol, aSz} = B; let n = 0;
@@ -6593,18 +6658,19 @@ function makeMountainStage(key = 'mountain'){
       for(let j=j0;j<=j1;j++){ yield; for(let i=i0;i<=i1;i++){
         const mx = (i + .5)*CELL, mz = (j + .5)*CELL;
         if(Math.hypot(mx - fx, mz - fz) > R + CELL) continue;
-        const dens = FL.goalHill ? smooth(GOAL_R + 4, GOAL_R - 6, Math.hypot(mx - GOAL.x, mz - GOAL.z)) : flw ? flowerK(mx, mz) : 0, bare = dens < .03; if(bare && (!FL.wild || ((FL.goalHill || FL.meadow) && !(FL.meadow && meadowAt(mx, mz))))) continue;
+        const dens = FL.goalHill ? smooth(GOAL_R + 4, GOAL_R - 6, Math.hypot(mx - GOAL.x, mz - GOAL.z)) : flw ? flowerK(mx, mz) : 0, bare = dens < .03, du = FL.dune && !meadowAt(mx, mz) ? duneK(mx, mz, CELL*.7) : 0; if(bare && du < .05 && (!FL.wild || ((FL.goalHill || FL.meadow) && !(FL.meadow && meadowAt(mx, mz))))) continue;
         const ck = CL ? CL[3] + (1 - CL[3])*smooth(CL[1], CL[2], fbm(mx*CL[0] + 5, mz*CL[0] - 2, 2)) : 1;   // in a clump, or between them
-        const m = bare ? Math.round(FL.wild*(FL.meadow ? .25 + 1.5*smooth(.38, .62, fbm(mx*.021 + 9, mz*.021 + 4, 2)) : 1)) : Math.ceil(PER*Math.min(1, Math.pow(dens, .8)*1.15)*ck), share = Math.min(1, FULL/Math.max(1, Math.hypot(mx - cx, mz - cz) - CELL*2.4));
+        const m = du >= .05 ? Math.round(du*26) : bare ? Math.round(FL.wild*(FL.meadow ? .25 + 1.5*smooth(.38, .62, fbm(mx*.021 + 9, mz*.021 + 4, 2)) : 1)) : Math.ceil(PER*Math.min(1, Math.pow(dens, .8)*1.15)*ck), share = Math.min(1, FULL/Math.max(1, Math.hypot(mx - cx, mz - cz) - CELL*2.4));
         for(let k=0;k<m && n<MAX;k++){
           const th = (k + hh(i, j, k*3 + 1))/m; if(th > share*1.12) break;                 // (from the ones that always show to the ones only seen close by)
           const x = (i + hh(i, j, k*3 + 2))*CELL, z = (j + hh(i, j, k*3 + 3))*CELL;
           const y = terrainAt(x, z); if(LAKE && y < LAKE.y + .4 && inLake(x, z)) continue; if(bare && FL.meadow && waterAt(x, z) !== null) continue; if(rimLines && y > S.rim.from + 14 && y > rimLines(x, z)[0] - 60) continue;   // (nor flowers on the painted ranges)
+          if(pathD && pathD(x, z) < 2.1) continue; if(du >= .05 && hh(i, j, k*13 + 5) > duneK(x, z)) continue;
           const [here, lot] = flowerAt(x, z), r = hh(i, j, k*5 + 7), r2 = hh(i, j, k*7 + 19), kind = r < .05 ? Math.floor(r*100) : here;   // a stray of another kind
-          let pic = kind*2 + ((lot > .5) !== (r2 < .14) ? 1 : 0); let kb = 3; if(bare && FL.meadow){ const w = r2*(1.35 - .7*lot); let q = 0; while(q < FL.meadow.length - 1 && w > FL.meadow[q][2]) q++; [pic, kb] = FL.meadow[q]; } else if(bare){ pic = r2 < .30 ? 6 : r2 < .36 ? 1 : 10 + (r2 < .7 ? 1 : 0); if(pic === 1) kb = 0; } else if(hh(i, j, k*11 + 3) < .10 + .5*Math.pow(1 - dens, 2)) pic = 10 + (r2 < .4 ? 1 : 0);
-          aPos[n*3] = x; aPos[n*3+1] = y - .06; aPos[n*3+2] = z;
+          let pic = kind*2 + ((lot > .5) !== (r2 < .14) ? 1 : 0); let kb = 3; if(du >= .05) pic = 10 + (r2 < .6 ? 1 : 0); else if(bare && FL.meadow){ const w = r2*(1.35 - .7*lot); let q = 0; while(q < FL.meadow.length - 1 && w > FL.meadow[q][2]) q++; [pic, kb] = FL.meadow[q]; } else if(bare){ pic = r2 < .30 ? 6 : r2 < .36 ? 1 : 10 + (r2 < .7 ? 1 : 0); if(pic === 1) kb = 0; } else if(hh(i, j, k*11 + 3) < .10 + .5*Math.pow(1 - dens, 2)) pic = 10 + (r2 < .4 ? 1 : 0);
+          aPos[n*3] = x; aPos[n*3+1] = y - (du >= .05 ? .24 : .06); aPos[n*3+2] = z;
           aCol[n*4] = pic; aCol[n*4+1] = bare ? kb : kind; aCol[n*4+2] = .86 + .30*r2; aCol[n*4+3] = r;
-          aSz[n*2] = (FL.size || 1)*(.74 + .46*hh(i, j, k + 23))*TALL[pic]*(bare ? .62 : .7 + .3*Math.min(1, dens*1.6)); aSz[n*2+1] = th;
+          aSz[n*2] = (FL.size || 1)*(.74 + .46*hh(i, j, k + 23))*TALL[pic]*(du >= .05 ? 1.0 + .5*hh(i, j, k*17 + 9) : bare ? .62 : .7 + .3*Math.min(1, dens*1.6)); aSz[n*2+1] = th;
           n++;
         }
       } }
@@ -6635,6 +6701,24 @@ function makeMountainStage(key = 'mountain'){
         mat.uniforms.uFocus.value.set(front.fx, 0, front.fz);
       }};
   })() : null;
+
+  /* what the sea has left on the sand (S.shore, 2027/01/01): driftwood [x, z, turn, how long], shells and pebbles strewn about it ([x, z, how far out, how many]) */
+  if(S.shore) (()=>{
+    let q = 4177; const rn = ()=>{ q = (q*16807) % 2147483647; return q/2147483647; }, tint = (g, c, k)=>{ const n = g.attributes.position.count, a = new Float32Array(n*3), C = new THREE.Color(c), P = g.attributes.position; for(let i=0;i<n;i++){ const m = k ? k(P.getX(i), P.getY(i), P.getZ(i)) : 1; a[i*3] = C.r*m; a[i*3+1] = C.g*m; a[i*3+2] = C.b*m; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; };
+    const flat = g=>{ const f = g.index ? g.toNonIndexed() : g; f.computeVertexNormals(); return f; }, limb = (pts, r0, r1)=>{ const cv = new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p))), g = new THREE.TubeGeometry(cv, 9, 1, 6, false), P = g.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3(); for(let i=0;i<P.count;i++){ const t = Math.floor(i/7)/9; cv.getPointAt(t, c); v.fromBufferAttribute(P, i).sub(c).multiplyScalar((r0 + (r1 - r0)*t)*(.9 + .2*Math.abs(Math.sin(i*7.7)))).add(c); P.setXYZ(i, v.x, v.y, v.z); } g.deleteAttribute('uv'); return flat(g); };
+    const wood = new THREE.MeshLambertMaterial({color:0xffffff, vertexColors:true, flatShading:true, side:THREE.DoubleSide}), bits = new THREE.MeshLambertMaterial({color:0xffffff, emissive:0x5a4e48, vertexColors:true, flatShading:true, side:THREE.DoubleSide}), up = new THREE.Vector3(0, 1, 0), nn = new THREE.Vector3(), M = new THREE.Matrix4(), Q = new THREE.Quaternion(), Q2 = new THREE.Quaternion(), parts = [];
+    const put = (g, x, z, a, k, sink)=>{ const y = terrainAt(x, z, nn); Q.setFromUnitVectors(up, nn).multiply(Q2.setFromAxisAngle(up, a)); parts.push(g.clone().applyMatrix4(M.compose(new THREE.Vector3(x, y - sink, z), Q, new THREE.Vector3(k, k, k)))); };
+    for(const [x, z, a, L] of S.shore.wood){ const b = (rn() - .5)*.5; for(const g of [limb([[-L/2, .10, 0], [-L*.2, .20, b*.6], [L*.16, .17, -b*.3], [L/2, .34, b]], .20, .07), limb([[L*.10, .16, -b*.2], [L*.24, .42, .34], [L*.34, .74, .52]], .085, .03), limb([[-L*.26, .16, b*.5], [-L*.34, .34, -.34], [-L*.46, .42, -.52]], .075, .025)]) put(tint(g, 0xb9aa98, (X, Y)=>.72 + .5*Math.min(1, Y*1.6)), x, z, a, 1, .06); }
+    const woodM = new THREE.Mesh(mergeGeometries(parts), wood); root.add(woodM); parts.length = 0;
+    // a scallop (ribs fanned from its hinge), a starfish, a pebble
+    const fan = (()=>{ const p = [], n = 8; for(let i=0;i<n;i++){ const f = k=>{ const t = (k/n - .5)*2.5, r = .5*(1 - .10*Math.pow(Math.abs(k/n - .5)*2, 3)); return [Math.sin(t)*r, .11 + (k % 2 ? .05 : 0), Math.cos(t)*r - .16]; }, a = f(i), b = f(i + 1), am = [a[0]*.55, a[1] + .07, a[2]*.55 - .06], bm = [b[0]*.55, b[1] + .07, b[2]*.55 - .06], h = [0, .06, -.2]; p.push(...a, ...b, ...bm, ...a, ...bm, ...am, ...am, ...bm, ...h); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g; })();
+    const star5 = (()=>{ const p = [], R = i=>{ const t = i/10*Math.PI*2, r = i % 2 ? .17 : .48; return [Math.sin(t)*r, .02, Math.cos(t)*r]; }; for(let i=0;i<10;i++) p.push(0, .13, 0, ...R(i), ...R(i + 1)); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g; })();
+    const stone = (()=>{ const g = new THREE.IcosahedronGeometry(.3, 0); g.scale(1, .55, .8); g.deleteAttribute('uv'); return g; })();
+    const COL = [0xfff1e6, 0xf6c9c0, 0xf1d2a6, 0xe2d6ee, 0xffe0d2];
+    for(const [cx, cz, r, n] of S.shore.bits) for(let k=0;k<n;k++){ const a = rn()*6.283, d = r*Math.sqrt(rn()), x = cx + Math.cos(a)*d, z = cz + Math.sin(a)*d, w = rn(); if(waterAt(x, z) !== null) continue;
+      const g = w < .5 ? tint(fan.clone(), COL[Math.floor(rn()*5)], (X, Y, Z)=>.80 + .5*Math.max(0, Z)) : w < .62 ? tint(star5.clone(), 0xf2a27e) : tint(stone.clone(), [0xa9a6a4, 0xc7beb2, 0x8f949c][Math.floor(rn()*3)]); put(g, x, z, rn()*6.283, w < .62 ? .30 + .24*rn() : .22 + .55*rn(), .015); }
+    root.add(new THREE.Mesh(mergeGeometries(parts), bits));
+  })();
 
   /* ---- a rainbow (S.rainbow, 10/23, user: in the flower field's sky, coming and going with time, lucky to see; held up through
      the credits, and the wild birds fly off toward it at their end). a half ring of the spectrum (violet in, red out) standing
@@ -6763,10 +6847,31 @@ function makeMountainStage(key = 'mountain'){
           at.set(Math.round(focus.x/BX)*BX, focus.y, Math.round(focus.z/BX)*BX).add(p);
           if(at.x < focus.x - BX/2) at.x += BX; else if(at.x > focus.x + BX/2) at.x -= BX;
           if(at.z < focus.z - BX/2) at.z += BX; else if(at.z > focus.z + BX/2) at.z -= BX;
-          m4.compose(at, q.setFromEuler(a.r), sc.setScalar(a.s*2.8*smooth(1.6, 4.2, at.distanceTo(cam.position)))); mesh.setMatrixAt(i, m4);
+          m4.compose(at, q.setFromEuler(a.r), sc.setScalar(a.s*2.8*smooth(2.2, 9, at.distanceTo(cam.position)))); mesh.setMatrixAt(i, m4);
         }
         mesh.instanceMatrix.needsUpdate = true;
       }};
+    })();
+
+    // butterflies low over the flowers about the bird (2027/01/01): a few, white, pale yellow and pale blue, wandering; from the gold of the sunrise on, seen from low down only
+    const flutter = (()=>{
+      const N = 12, W = [[0, .03], [.09, .16], [.22, .27], [.35, .25], [.36, .12], [.25, .01], [.29, -.10], [.22, -.22], [.10, -.21], [0, -.05]], pos = [];
+      for(const s of [-1, 1]) for(let i=1;i<W.length-1;i++) for(const q of [W[0], W[i], W[i + 1]]) pos.push(q[0]*s, 0, q[1]);
+      const g = new THREE.InstancedBufferGeometry(), aP = new THREE.InstancedBufferAttribute(new Float32Array(N*4), 4), aQ = new THREE.InstancedBufferAttribute(new Float32Array(N*3), 3);
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aP', aP); g.setAttribute('aQ', aQ); g.instanceCount = N; aP.setUsage(THREE.DynamicDrawUsage); aQ.setUsage(THREE.DynamicDrawUsage);   // (aP: where, which way it heads; aQ: its beat, how big now, its colour)
+      const mat = new THREE.ShaderMaterial({side:THREE.DoubleSide, fog:false, uniforms:{uT:{value:0}, uL:{value:new THREE.Vector3(1, 1, 1)}},
+        vertexShader:`attribute vec4 aP; attribute vec3 aQ; uniform float uT; varying vec3 vC; varying float vE;
+          void main(){ float glide = smoothstep(.55, .9, sin(uT*.8 + aQ.x*17.)*.5 + .5), a = mix(.45 + sin(uT*13. + aQ.x*6.28)*1.05, .30 + .12*sin(uT*3.), glide); vec3 p = position*aQ.y; float x = abs(p.x); p = vec3(sign(p.x)*x*cos(a), x*sin(a), p.z);
+            float c = cos(aP.w), s = sin(aP.w); p = vec3(p.x*c + p.z*s, p.y, p.z*c - p.x*s) + aP.xyz; vE = length(position.xz)/.43; float k = aQ.z; vC = k < .5 ? vec3(1., 1., .98) : k < 1.5 ? vec3(1., .90, .42) : vec3(.62, .74, 1.); vC *= .86 + .14*sin(a);
+            gl_Position = projectionMatrix*viewMatrix*vec4(p, 1.); }`,
+        fragmentShader:`uniform vec3 uL; varying vec3 vC; varying float vE; void main(){ gl_FragColor = linearToOutputTexel(vec4(vC*mix(1., .50, smoothstep(.80, .92, vE))*uL, 1.)); }`});
+      const m = new THREE.Mesh(g, mat); m.frustumCulled = false; root.add(m); const B = Array.from({length:N}, (_, i)=>({x:1e6, z:0, dir:i, ph:i*.618 % 1, sp:1.5 + .7*(i*.37 % 1), s:0, on:false, kind:[0, 1, 0, 2][i % 4]})), _d = new THREE.Vector3(); let t = 0;
+      return {update(dt, cam, focus, light, k){ t += dt; mat.uniforms.uT.value = t; mat.uniforms.uL.value.copy(light); const low = k > .35 && focus.y - terrainAt(focus.x, focus.z) < 26; cam.getWorldDirection(_d); let any = false;
+        B.forEach((b, i)=>{ const dx = b.x - focus.x, dz = b.z - focus.z, d = Math.hypot(dx, dz); b.on = low && b.on && d < 34 && !(d > 9 && dx*_d.x + dz*_d.z < 0); b.s += ((b.on ? 1 : 0) - b.s)*Math.min(1, dt*3.2);
+          if(!b.on && b.s < .03 && low){ const a = Math.atan2(_d.x, _d.z) + (Math.random() - .5)*1.1, r = 10 + 20*Math.random(), x = focus.x + Math.sin(a)*r, z = focus.z + Math.cos(a)*r; if(flowerK(x, z) > .24 && !inLake(x, z)){ b.x = x; b.z = z; b.dir = Math.random()*6.28; b.on = true; } }
+          b.dir += (Math.sin(t*.7 + i*2.1)*1.3 + Math.sin(t*2.3 + i*4.7)*1.5)*dt; b.x += Math.sin(b.dir)*b.sp*dt; b.z += Math.cos(b.dir)*b.sp*dt; if(b.s > .02) any = true;
+          aP.setXYZW(i, b.x, b.s > .02 ? terrainAt(b.x, b.z) + 1.35 + .55*Math.sin(t*.9 + i) + .14*Math.sin(t*13 + b.ph*6.28 + 1.6) : -500, b.z, b.dir); aQ.setXYZ(i, b.ph, b.s*1.25, b.kind); });
+        m.visible = any; aP.needsUpdate = aQ.needsUpdate = true; }};
     })();
 
     let k = -1, risen = false, shT = 0, since = 1e3;        // (since: s after the pass)
@@ -6832,7 +6937,7 @@ function makeMountainStage(key = 'mountain'){
         flowers.mat.uniforms.uLight.value.copy(P.v.light);
         flowers.mat.uniforms.uFogC.value.set(_c1.r, _c1.g, _c1.b); flowers.mat.uniforms.uNear.value = scene.fog.near; flowers.mat.uniforms.uFar.value = scene.fog.far;
         flowers.update(dt, cam);
-        petals.update(dt, cam, focus, P.v.light);
+        petals.update(dt, cam, focus, P.v.light); flutter.update(dt, cam, focus, P.v.light, k);
       },
     };
   })();
@@ -6851,7 +6956,7 @@ function makeMountainStage(key = 'mountain'){
     blocks, get groundUp(){ return lastNY; },
     name:S.name, blob, splash:mSplash, groundAt, spots, useProps, startHeading:hill && S.house.start ? (S.dawn ? Math.atan2(S.dawn.passX - hill.TOWER.x, S.dawn.pass - hill.TOWER.z) : hill.out) : TD.start ? TD.start[3] : toGoal,   /* the author's start locator's facing, else toward the goal */ camRoom:(f, p)=>Math.min(camRoom(f, p), propRoom(f, p)), camUnder:(f, p)=>{ const d = propUnder(f, p); return d < 0 ? d : camUnder(f, p); }, trunkPush, sweep:wreckSweep, get treeShape(){ return kinds[0].shape; }, get goalShape(){ return goalKind.shape; }, goalFruit(){ const G = goalKind.parts, T = trees.find(t=>t.big); if(!G || !G.fruit || !T) return []; const P = G.fruit.attributes.position, out = [], c = Math.cos(T.a), sn = Math.sin(T.a), st = Math.max(1, Math.floor(P.count/400)); for(let i=0;i<P.count;i+=st){ const x = P.getX(i)*T.s, z = P.getZ(i)*T.s; out.push(new THREE.Vector3(T.x + x*c + z*sn, T.y + P.getY(i)*T.s, T.z - x*sn + z*c)); } return out; }, get treeList(){ return trees; }, get treeStats(){ return treeStats; }, get grassStats(){ return grassStats; },
 
-    maxFlock:S.maxFlock, rare:S.rare, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : landC0; }, camLow:S.camLow || null, backlit:S.backlit || 0,
+    maxFlock:S.maxFlock, rare:S.rare, open:S.open || null, close:S.close || null, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : landC0; }, get birdLit(){ return S.stars ? 1 + .55*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY, S.stars.cloudY + 45) : dawn ? 1 + .22*Math.max(0, dawn.k) : 1; }, camLow:S.camLow || null, backlit:S.backlit || 0,
     roost(i){ const r = roosts[i % roosts.length]; if(r.y===null) r.y = groundAt(r.x, r.z) + .02; return r; },
     isGoal:(x,z)=>Math.hypot(x-GOAL.x, z-GOAL.z) < GOAL_R, goalPt:GOAL, rainbow, fieldMid:S.fieldMid ? {x:S.fieldMid[0], z:S.fieldMid[1]} : GOAL,
     goal:GOAL,
@@ -6864,7 +6969,7 @@ function makeMountainStage(key = 'mountain'){
       if(S.flowers){ const t = clock.elapsedTime; if(!storm) gustAt.set(7.5*t, 4.4*t); }   // (the storm drives its own)
       wispTick(dt, cam);
       { const U = water.material.uniforms; U.uT.value += dt; U.uNear.value = scene.fog.near*.6; U.uFar.value = scene.fog.far; }
-      if(lakeSky) lakeSky.material.uniforms.uT.value += dt;
+      if(lakeSky){ const U = lakeSky.material.uniforms; U.uT.value += dt; if(U.uIs && !U.uIs.value.w){ const t = trees.find(t=>t.perch && t.sph && Math.hypot(t.x - U.uIs.value.x, t.z - U.uIs.value.y) < 6); if(t){ U.uIs.value.w = t.tr || .5; const q = [...t.sph].sort((a, b)=>a[1] - b[1]); for(let i=0;i<9;i++){ const s = q[Math.min(i, q.length - 1)]; U.uIsS.value[i].set(s[0], s[1], s[2], s[3]); U.uIsY.value[i] = s[4]; } } } }   // (the islet's tree, once it is there)
       for(const m of glints) m.material.uniforms.uT.value += dt;
       if(!dawn) fieldGlow.value = S.fieldGlow || 0;
       if(lakeMesh){ const U = lakeMesh.material.uniforms; U.uT.value += dt; U.uNear.value = scene.fog.near; U.uFar.value = scene.fog.far*1.5; }
@@ -6885,7 +6990,7 @@ function makeMountainStage(key = 'mountain'){
       beam.rotation.y = Math.atan2(cam.position.x - GOAL.x, cam.position.z - GOAL.z);   // always face the camera
       beam.material.opacity = .35 + .15*Math.sin(clock.elapsedTime*1.1);
       hills.position.set(cam.position.x, 0, cam.position.z);
-      if(storm) storm.update(dt, cam, focus);
+      if(storm) storm.update(dt, cam, focus); if(beachU) beachU.uBch.value.x += dt;
       if(star) star.update(dt, cam, focus);
       if(rainbow) rainbow.update(dt, dawn ? dawn.k > .8 : true);   // (only once the sun is up)
       if(dawn) dawn.update(dt, cam, focus);
@@ -6926,9 +7031,9 @@ const birdWater = {value:1}, birdWaterS = {value:1};   // (S: 1/the raw model's 
    where the paint pools; blooms, a dried wash's hard edge, the paper's grain, dry brush, the colour gathered at the silhouette.
    the colour the texture's, greyed a little and deepened. the whole is tinted by the scene's light (paintU.light: its sky and
    sun, so the night is dark), and nothing shines (the model's material had a little metal in it: the gloss) */
-const paintU = {uPaintSun:{value:new THREE.Vector3(0, 1, 0)}, uPaintLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintTint:{value:new THREE.Vector3(1, 1, 1)},   /* (uPaintTint: the land's and the trees' on top of it, the light's own colour: S.landTint) */ uPaintDeep:{value:.42}, uBack:{value:new THREE.Vector4(0, 0, 1, 0)}, uBackC:{value:new THREE.Color(1, 1, 1)}};   // (uBack: the sun's way in view space, and how strongly it lights the edges of what stands before it, on the land: S.backlit)
+const paintU = {uPaintSun:{value:new THREE.Vector3(0, 1, 0)}, uPaintLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintTint:{value:new THREE.Vector3(1, 1, 1)},   /* (uPaintTint: the land's and the trees' on top of it, the light's own colour: S.landTint) */ uPaintDeep:{value:.42}, uPaintAmt:{value:.5}, uBirdLit:{value:1}, uBirdRim:{value:new THREE.Vector4(0, 0, 1, 0)}, uBirdRimC:{value:new THREE.Color(1, 1, 1)}, uBack:{value:new THREE.Vector4(0, 0, 1, 0)}, uBackC:{value:new THREE.Color(1, 1, 1)}};   // (uBack: the sun's way in view space, and how strongly it lights the edges of what stands before it, on the land: S.backlit)
 // (uPaintDeep: how dark the paint at full strength, of the colour)
-const PAINT_GLSL = `uniform float uWater, uPaintDeep; uniform vec3 uPaintSun, uPaintLight;
+const PAINT_GLSL = `uniform float uWater, uPaintDeep, uPaintAmt; uniform vec3 uPaintSun, uPaintLight, uBirdRimC; uniform float uBirdLit; uniform vec4 uBirdRim;
 float wHash(vec3 p){ p = fract(p*.3183099 + vec3(.1, .2, .3)); p *= 17.; return fract(p.x*p.y*p.z*(p.x + p.y + p.z)); }
 float wNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
   return mix(mix(mix(wHash(i), wHash(i + vec3(1., 0., 0.)), f.x), mix(wHash(i + vec3(0., 1., 0.)), wHash(i + vec3(1., 1., 0.)), f.x), f.y),
@@ -6984,8 +7089,15 @@ float wZoomF(vec3 p, float f, float z){
 }
 vec3 paintIt(vec3 c, vec3 n, vec3 v, vec3 p, float rimK){
   float fw = max(length(dFdx(p)), length(dFdy(p))), z = max(1., 1./(85.*max(fw, 1e-6)));
-  return paintCore(c, n, v, wFbm(p*1.1 + vec3(1.7, .3, .9)), wZoomF(p, 5.5, z), smoothstep(.42, .7, wFbm(p*2.4 + 4.1)), wFbm(p*.8 + vec3(5.3, 2.1, .7)),
+  vec3 col = paintCore(c, n, v, wFbm(p*1.1 + vec3(1.7, .3, .9)), wZoomF(p, 5.5, z), smoothstep(.42, .7, wFbm(p*2.4 + 4.1)), wFbm(p*.8 + vec3(5.3, 2.1, .7)),
     wZoomN(p, 26., z), wZoomN(p, 60., z), rimK, vec4(uPaintDeep, .95, .22, .38), vec4(.42, .3, .75, .6));
+  // (how strong, uPaintAmt: the less, the nearer to the bird's own colours with only a soft shade on them, 2027/01/01: at full strength a white bird in the sun was the grey of a stone.
+  // the same half as in tomarigi and torimikuji, where the author settled on it, 12/31)
+  // the soft side keeps its colours a little richer and gathers at the edge, so a flock far ahead over a pale sea still reads
+  vec3 s = max(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.34), 0.)*mix(vec3(.42, .45, .57), vec3(1.), smoothstep(.10, .74, dot(n, uPaintSun)*.5 + .5))*(1. - .38*smoothstep(.40, .95, pow(1. - max(dot(n, v), 0.), 1.5)));
+  // (uBirdRim: the way to the sun in the view, and how much: flying toward it their edges catch the light, 2027/01/01)
+  float re = pow(1. - clamp(dot(n, v), 0., 1.), 2.2)*smoothstep(-.1, .75, dot(-v, uBirdRim.xyz))*smoothstep(-.2, .5, dot(n, uBirdRim.xyz))*uBirdRim.w;
+  return mix(s*uPaintLight, col, uPaintAmt)*uBirdLit + (c*.8 + .14)*uBirdRimC*uPaintLight*re;   // (uBirdLit: more light on them than on the land: over the star night's clouds, stage.birdLit)
 }`;
 // the scene's light for the paint: the sun's way in view space and its sky and sun as one tint (calibrated to the sea's day ~1)
 const _pl = {sun:null, hemi:null, root:null}, _pd = new THREE.Vector3();
@@ -6995,10 +7107,10 @@ scene.onBeforeRender = (r, sc, cam)=>{
   if(typeof paintScan === 'function' && (_pl.root !== stage.root || ++paintScanAt % 90 === 0)) paintScan(scene);
   if(_pl.root !== stage.root){ _pl.root = stage.root; _pl.sun = _pl.hemi = null;
     stage.root.traverse(o=>{ if(o.isDirectionalLight && !_pl.sun) _pl.sun = o; if(o.isHemisphereLight && !_pl.hemi) _pl.hemi = o; }); }
-  const S = _pl.sun, H = _pl.hemi, L = paintU.uPaintLight.value;
+  const S = _pl.sun, H = _pl.hemi, L = paintU.uPaintLight.value; paintU.uBirdLit.value = stage.birdLit ?? 1;
   // the light the paint follows: half the sun, half from up front to the left of the view (so a side in shade always shows:
   // with the sun behind the camera the whole bird was lit and flat, 11/06)
-  if(S){ _pd.copy(S.position).sub(S.target.position).normalize().transformDirection(cam.matrixWorldInverse); paintU.uBack.value.set(_pd.x, _pd.y, _pd.z, stage.backlit || 0); paintU.uBackC.value.copy(S.color); paintU.uPaintSun.value.copy(_pd).add(_pd.set(-.45, .7, .55).normalize()).normalize(); }
+  if(S){ _pd.copy(S.position).sub(S.target.position).normalize().transformDirection(cam.matrixWorldInverse); paintU.uBack.value.set(_pd.x, _pd.y, _pd.z, stage.backlit || 0); paintU.uBackC.value.copy(S.color); paintU.uBirdRim.value.set(_pd.x, _pd.y, _pd.z, (stage.birdRim ?? .8)*Math.min(1, S.intensity)); paintU.uBirdRimC.value.copy(S.color); paintU.uPaintSun.value.copy(_pd).add(_pd.set(-.45, .7, .55).normalize()).normalize(); }
   L.set(0, 0, 0);
   if(H) L.set(H.color.r, H.color.g, H.color.b).multiplyScalar(H.intensity*.3);
   if(S) L.add(_pd.set(S.color.r, S.color.g, S.color.b).multiplyScalar(S.intensity*.25));
@@ -7025,6 +7137,19 @@ const PAINT_OUT = (p, rimK)=>`if(uWater > .001){ ${PAINT_N} outgoingLight = mix(
    and on the standing flowers */
 const cloudSh = {value:new THREE.Vector4(0, 0, 0, 1/900)};
 const _fogS = new THREE.Color();
+/* the song going out through the flowers (2027/01/01): the calls just sung, each a ring widening over the ground from where it was sung [x, z, how wide now, how strong].
+   clumpMat bends the flowers away from it and lights them as it goes by. songOut starts one (none high over the ground), songTick moves them */
+const SONG_GLSL = `uniform vec4 uSong[5];
+float songAt(vec2 p, out vec2 away){ float s = 0.; away = vec2(0.); for(int i=0;i<5;i++){ vec4 q = uSong[i]; if(q.w > .01){ vec2 e = p - q.xy; float l = length(e), z = (l - q.z)/(l > q.z ? .8 + .05*q.z : 2.2 + .22*q.z), k = q.w*exp(-z*z); s += k; away += e/max(l, .1)*k; } } return s; }`;
+/* (the dance at a day's end: the flowers lie low in its ring, and a little on the way to the camera, so that the birds show: x, z, how wide, how much) */
+const danceClear = {value:new THREE.Vector4(0, 0, 0, 0)};
+const songRing = {value:Array.from({length:5}, ()=>new THREE.Vector4())}, songAge = [9, 9, 9, 9, 9], songK = [0, 0, 0, 0, 0];
+function songOut(p, k = 1){
+  const y = stage.terrainAt ? stage.terrainAt(p.x, p.z) : stage.groundAt(p.x, p.z); if(y === null || y === undefined) return; k *= 1 - Math.min(1, Math.max(0, (p.y - y - 4)/14)); if(k < .1) return;
+  let b = 0; for(let i=1;i<5;i++) if(songAge[i] > songAge[b]) b = i;
+  if(songAge[b] < 1.5) return; songAge[b] = 0; songK[b] = k; songRing.value[b].set(p.x, p.z, 0, 0);
+}
+function songTick(dt){ { const D = danceClear.value, on = finale && !finale.win && finale.center; if(on) D.set(finale.center.x, finale.center.z, (finale.R || 1.6) + 1.1, D.w); D.w += ((on ? 1 : 0) - D.w)*Math.min(1, 1.2*dt); if(!on && D.w < .01) D.w = 0; } for(let i=0;i<5;i++){ if(songAge[i] > 4) continue; const a = songAge[i] += dt, u = Math.max(0, 1 - a/2.6); songRing.value[i].z = .4 + 27*(1 - Math.exp(-a*.95)); songRing.value[i].w = songK[i]*Math.min(1, a/.16)*u*u*(3 - 2*u); } }
 const gustAt = new THREE.Vector2();   // (how far the gusts over the flowers have gone: the land's sheen and the flowers' bending go by the same)
 /* the trees' long soft shadows on the land in a low sun (S.treeSh: how deep), drawn once into a chart of the land (treeShade in the stage).
    n: a wandering of the look-up, so their edges are leaves and the light comes through in spots. uTreeShO: the chart's corner (x, z), one over its side, how deep now */
@@ -7042,19 +7167,38 @@ const AIR_GLSL = `uniform vec4 uAir; uniform vec3 uAirC[3], uAirM, uAirY, uAirS;
 vec3 airOver(vec3 c, vec3 wp, vec3 n, float f, float rk){
   float D = length(wp - cameraPosition), y = wp.y, m = mix(uAir.x, uAir.y, smoothstep(60., 340., y)); f = min(f, m);
   float fa = smoothstep(150., 520., D); if(f < .004) return c;
-  float wx = abs(n.x)/(abs(n.x) + abs(n.z) + .001); vec2 a = vec2(wp.x/330. + y/520., y/760. + .2), b = vec2(wp.z/330. + y/520., y/760. + .6);
-  float sp = clamp((mix(texture2D(uBrushA, a).r, texture2D(uBrushA, b).r, wx) - mix(texture2D(uBrushA, a + vec2(.035, 0.)).r, texture2D(uBrushA, b + vec2(.035, 0.)).r, wx))*5., -1., 1.);
-  float w = mix(texture2D(uBrushA, vec2(wp.x/150., y/62.)).g, texture2D(uBrushA, vec2(wp.z/150. + .3, y/62.)).g, wx), wd = smoothstep(.44, .60, w)*(1. - smoothstep(180., 330., y))*(1. - rk);
+  float sp = 0., wd = 0., ld = max(log2(D*.0011), 0.);
+  if(fa > .002){ float wx = smoothstep(.12, .88, abs(n.x)/(abs(n.x) + abs(n.z) + .001)), wa = 0., wb = 0., sa = 0., sb = 0.;   // (read only far off, each slope from the side it faces, both where it turns; the picture's size given, ld, so it may be left out)
+    if(wx < .996){ vec2 a = vec2(wp.x/330. + y/520., y/760. + .2); sa = textureLod(uBrushA, a, ld).r - textureLod(uBrushA, a + vec2(.035, 0.), ld).r; wa = textureLod(uBrushA, vec2(wp.x/150., y/62.), ld + 1.2).g; }
+    if(wx > .004){ vec2 b = vec2(wp.z/330. + y/520., y/760. + .6); sb = textureLod(uBrushA, b, ld).r - textureLod(uBrushA, b + vec2(.035, 0.), ld).r; wb = textureLod(uBrushA, vec2(wp.z/150. + .3, y/62.), ld + 1.2).g; }
+    sp = clamp(mix(sa, sb, wx)*5., -1., 1.); wd = smoothstep(.44, .60, mix(wa, wb, wx))*(1. - smoothstep(180., 330., y))*(1. - rk); }
   float li = clamp(dot(n, uAirS)*1.25 + .10, 0., 1.);
   vec3 h = mix(mix(uAirC[0], uAirC[1], smoothstep(380., 900., D)), uAirC[2], smoothstep(900., 1700., D));
   h *= 1. + fa*(uAir.z*(sp*.8 + (li - .5)*1.1) - uAir.w*wd);
   c = mix(c, h, f);
-  float lo = (1. - smoothstep(uAirY.x, uAirY.x + uAirY.y*(.7 + .6*texture2D(uBrushA, wp.xz/900.).r), y))*smoothstep(260., 1000., D)*uAirY.z;
-  return mix(c, uAirM, lo);
+  float lo = smoothstep(260., 1000., D)*uAirY.z; if(lo < .002 || y > uAirY.x + uAirY.y*1.3) return c;
+  return mix(c, uAirM, lo*(1. - smoothstep(uAirY.x, uAirY.x + uAirY.y*(.7 + .6*textureLod(uBrushA, wp.xz/900., 0.).r), y)));
+}`;
+/* a day's sand (S.beach: the storm's, 2027/01/01): the wind's ripples close by, rain lying on it in pools that hold the light low in the sky, and by the sea the runs of the
+   waves: each comes up and draws back, the sand it leaves shining and a line of foam at its edge. over the finished picture, before the haze. uBch: the time, the sea's level, how wet */
+const BEACH_GLSL = `uniform vec4 uBch; uniform vec3 uBchT, uBchB, uBchG, uBchS;
+vec3 beachOver(vec3 c, vec3 wp, vec3 n, float sand){
+  if(sand < .02) return c; vec3 v = wp - cameraPosition; float D = length(v); v /= D; float h = wp.y - uBch.y;
+  vec4 a = texture2D(uBrushN, wp.xz/71.), b = texture2D(uBrushN, wp.xz/19. + .3); float lum = dot(c, vec3(.3, .59, .11)); c = mix(vec3(lum), c, .74)*1.13;
+  float ph = dot(wp.xz, vec2(.42, .91))*8.6 + (textureLod(uBrushN, wp.xz/71., 4.).r - .5)*34., rp = (sin(ph) + .35*sin(ph*2. + 1.1))*(1. - smoothstep(8., 34., D))*(.55 + .9*b.a);
+  c *= .95 + .11*smoothstep(.32, .68, textureLod(uBrushN, wp.xz/71. + .5, 3.).g);
+  float sw = fract(uBch.x*.085 + a.b*1.3 + wp.x*.0021), up = sw < .32 ? smoothstep(0., .32, sw) : 1. - smoothstep(.32, 1., sw), run = .15 + 1.35*up + (b.r - .5)*.9, sea = 1. - smoothstep(2.3, 3.4, h + (b.g - .5)*1.2);   // (run: how high the wave has come up)
+  float pool = smoothstep(.485, .53, a.r*.55 + b.r*.45)*smoothstep(.88, .97, n.y)*uBch.z, film = 1. - smoothstep(run - .1, run + .15, h), wet = max(pool, max(sea*.8, film));
+  c *= 1. + .040*rp*(1. - wet);
+  vec3 r = reflect(v, n); r.y = abs(r.y); float s = max(dot(r, uBchS), 0.), fr = pow(1. - clamp(dot(-v, n), 0., 1.), 2.6);
+  vec3 sk = mix(mix(uBchB, uBchG, clamp(pow(s, 5.)*.75, 0., 1.)), uBchT*.86, smoothstep(.10, .42, r.y));
+  c = mix(c, c*vec3(.74, .75, .80), wet*.75*sand); c = mix(c, sk, sand*clamp(wet*(.10 + .86*fr), 0., .86));
+  float fe = exp(-pow((h - run)/.10, 2.)) + .45*exp(-pow((h - run - .28 - .3*b.b)/.05, 2.)), la = smoothstep(.36, .60, texture2D(uBrushN, wp.xz/5.3).g);
+  return mix(c, mix(sk, vec3(1.), .55)*(.55 + .6*lum), clamp(fe*(.35 + .75*la), 0., .92)*sand*step(h, 3.2));
 }`;
 /* the light a town throws on its own ground at night (the star night, 2027/01/01): warm rounds before the houses' fronts and under the lamps, from a chart of them */
 const TOWN_GLSL = `uniform sampler2D uTownL; uniform vec4 uTownO; uniform float uTownK;
-vec3 townLight(vec3 c, vec2 w){ vec2 u = (w - uTownO.xy)*uTownO.zw; if(uTownK < .01 || max(abs(u.x - .5), abs(u.y - .5)) > .499) return c; float l = textureLod(uTownL, u, 0.).r*uTownK; return c*(1. + l*vec3(4.6, 2.3, .8)) + l*vec3(.23, .118, .036); }
+vec3 townLight(vec3 c, vec2 w){ vec2 u = (w - uTownO.xy)*uTownO.zw; if(uTownK < .01 || max(abs(u.x - .5), abs(u.y - .5)) > .499) return c; vec2 t = textureLod(uTownL, u, 0.).rg; float l = t.r*uTownK; c = mix(c, c*1.16 + vec3(.007, .009, .015), 1. - smoothstep(.14, .24, t.g)); return c*(1. + l*vec3(4.6, 2.3, .8)) + l*vec3(.23, .118, .036); }
 `;
 const PAINT_BG_GLSL = `uniform sampler2D uPaintNoise; uniform vec3 uPaintTint, uBackC; uniform vec4 uBack; varying vec3 vPaintW;
 vec3 backLight(vec3 c, vec3 n, vec3 v){ float r = pow(1. - clamp(dot(n, v), 0., 1.), 2.6), b = smoothstep(-.15, .8, dot(-v, uBack.xyz)), t = smoothstep(-.1, .6, dot(n, uBack.xyz)); return (c*.9 + .10)*uBackC*uPaintLight*r*b*t*uBack.w; }
@@ -7112,6 +7256,15 @@ vec3 flowerPaint(vec3 c, vec3 wp, float k, vec3 iv){
   nc = mix(nc, mix(s1, a, smoothstep(.1, .75, q1.w))*(.90 + .14*q1.z)*iv*uFlwLift, q1.x); nc = mix(nc, vec3(1., .74, .22)*iv, q1.y*.85);
   return mix(far, nc, nd);
 }`;
+/* a trodden footpath on the land (S.path, 2027/01/01: a line of [x, z]): pale earth, its edges eaten by the grass, tufts left down its middle here and there; it fades at both ends */
+const PATH_GLSL = P=>{ const f = v=>v.toFixed(1), z0 = P[0][1], z1 = P[P.length - 1][1], xs = P.map(p=>p[0]); return `
+vec3 pathOver(vec3 c, vec2 w){
+  if(w.y < ${f(z0)} || w.y > ${f(z1)} || w.x < ${f(Math.min(...xs) - 6)} || w.x > ${f(Math.max(...xs) + 6)}) return c;
+  float d = 99.; vec2 a, b, q; ${P.slice(1).map((p, i)=>`a = vec2(${f(P[i][0])}, ${f(P[i][1])}); b = vec2(${f(p[0] - P[i][0])}, ${f(p[1] - P[i][1])}); q = w - a; d = min(d, length(q - b*clamp(dot(q, b)/dot(b, b), 0., 1.)));`).join(' ')}
+  if(d > 5.) return c; vec4 n = texture2D(uFlwNoise, w/21.), m = texture2D(uFlwNoise, w/6.3);
+  float e = d + (n.g - .5)*2.6 + (m.g - .5)*1.6, k = (1. - smoothstep(.8, 1.8, e))*(1. - .55*smoothstep(.55, .66, m.r)*(1. - smoothstep(.2, .7, d)))*smoothstep(${f(z0)}, ${f(z0 + 34)}, w.y)*(1. - smoothstep(${f(z1 - 60)}, ${f(z1)}, w.y));
+  return mix(c, vec3(.60, .50, .34)*(.80 + .40*m.r)*(.92 + .16*n.a), k*.86);
+}`; };
 /* the far slopes as ranges (S.rim; rimLines in the stage does the same sums for the trees), laid over the finished picture (after the haze),
    so each hour's own air is in them: a range is its own colour in the hour's light, then the sky's colour low down that way over it, more
    the further it is and toward its foot. uRim: the basin's middle (x, z), how much, the height the first range starts at; uRimH: each
@@ -7121,8 +7274,9 @@ const RIM_GLSL = `uniform vec4 uRim; uniform vec2 uRimH[3]; uniform vec3 uRimC[3
 float rimN(float t, float v, float j){ return textureLod(uFlwNoise, vec2(t, v), 0.).r + (textureLod(uFlwNoise, vec2(t*6., v + .31), 0.).g - .5)*j; }
 vec3 rimOver(vec3 c, vec3 wp){
   float y = wp.y; if(y < uRim.w || uRim.z < .01) return c; vec3 v = wp - cameraPosition; float D = length(v); vec3 d = v/D;
-  float so = step(wp.z, -100.), on = mix(smoothstep(-330., -210., wp.z - uRim.y)*smoothstep(330., 410., length((wp.xz - uRim.xy)*vec2(.8, 1.))), smoothstep(-200., -250., wp.z), so)*smoothstep(120., 300., D)*uRim.z; if(on < .004) return c;   // (the walls round the basin only: the hills inside it stand nearer than that)
-  float t = mix(atan(wp.x - uRim.x, wp.z - uRim.y)*.1591549, wp.x*.00022, so), aa = fwidth(y)*.6 + .15, pk = rimN(t*4., .79, .05); pk = 1. - abs(pk*2. - 1.);
+  float so = step(wp.z, -100.), zr = wp.z - uRim.y, aa = fwidth(y)*.6 + .15, zb = abs(atan(wp.x - uRim.x, zr))*.3183099 + .05*(textureLod(uFlwNoise, vec2((wp.x + wp.z)*.0016, .63), 0.).r - .5), re = 45. + 290.*smoothstep(.60, .85, zb);   // (re: her southern ridge ends in a line running down to the near range, not in a haze from top to foot)
+  float on = mix(max(smoothstep(-330., -210., zr), smoothstep(-aa, aa, y - re))*smoothstep(330., 410., length((wp.xz - uRim.xy)*vec2(.8, 1.))), smoothstep(-200., -250., wp.z), so)*smoothstep(120., 300., D)*uRim.z; if(on < .004) return c;   // (the walls round the basin only: the hills inside it stand nearer than that)
+  float t = mix(atan(wp.x - uRim.x, wp.z - uRim.y)*.1591549, wp.x*.00022, so), pk = rimN(t*4., .79, .05); pk = 1. - abs(pk*2. - 1.);
   vec3 L = vec3(uRimH[0].x + uRimH[0].y*rimN(t*7., .13, .30), uRimH[1].x + uRimH[1].y*rimN(t*6., .47, .16), uRimH[2].x + uRimH[2].y*pk); L = mix(L, mix(vec3(48.), L*.9, smoothstep(-1490., -950., wp.x)*(1. - smoothstep(-350., 760., wp.x))), so); vec3 q = max(L - y, 0.);   // (so: the land across the bay to the south, whose end wall stood up as a slab: its ranges come down to the sea at either end)
     // (q: how far down each range from its crest)
   // the washes, by bearing and height: spurs running down from the crests, a lit side and a shaded one; the woods in dabs on the nearer two; the paper
@@ -7281,7 +7435,7 @@ function reset(){
   bird.position.copy(stage.start); lastOut.copy(stage.start);
   V.set(0,0,0);
   heading = stage.startHeading ?? 0; pitch = 0; roll = 0;   // the mountain starts facing the great tree
-  grounded = true; camPull = stage.startPull || 1;
+  grounded = true; camPull = stage.startPull || 1; camOpen = false;
   play('idle');
 }
 
@@ -7672,7 +7826,16 @@ document.addEventListener('selectstart', e=>{ if(!(e.target && e.target.tagName 
 let autoGlide = false;       // the player is gliding: mates copy the pose
 let diveHold = 0, diveOn = false, camDiveK = 0;
 let viewShift = 0;
-const _fcA = new THREE.Vector3(); let finCamUp = 0, finCamTgt = 0, finHold = 0, finYawK = 1;
+const closeDist = R=>{ const tw = Math.tan(camera.fov*Math.PI/360); return Math.max(8.5, (R + 1.2)/Math.min(tw*camera.aspect, tw*.62)); };   // (how near the ring fills the picture's width, or its height on a wide one)
+function closeYaw(C, c, R){
+  let w = C.yaw; if(C.to){ const dx = C.to[0] - c.x, dz = C.to[1] - c.z; w = Math.atan2(dx, dz) + C.side*Math.asin(Math.min(.97, C.to[2]/Math.max(.1, Math.hypot(dx, dz)))); }
+  const D = closeDist(R), a = new THREE.Vector3(c.x, c.y + 1.1, c.z), p = new THREE.Vector3(); let best = w, least = 1e9;
+  for(let i=0;i<24;i++){ const o = (i % 2 ? -1 : 1)*Math.ceil(i/2)*.26, y = w + o; let bad = 0;
+    for(const [d, e] of [[D, .42], [D*1.3, .30], [D*1.62, C.elev || .17]]){ p.set(c.x - Math.sin(y)*Math.cos(e)*d, c.y + .5 + Math.sin(e)*d, c.z - Math.cos(y)*Math.cos(e)*d); const g = stage.groundAt(p.x, p.z, p.y + 2, p.y); if(stage.blocks(a, p) || (g !== null && g > p.y - 1)) bad++; }
+    const s = bad*10 + Math.abs(o); if(s < least){ least = s; best = y; } }
+  return best;
+}
+const _fcA = new THREE.Vector3(); let finCamUp = 0, finCamTgt = 0, finHold = 0, finYawK = 1, finYawV = 0;
 let walking = false, liftT = 0, isleToast = false, canFinish = false;
 let flapPrev = false, boost = 0, boostT = 0, flapAnimT = 0, ddWarned = false, resultLift = 0;
 // out of bounds: where the bird last was outside the red. it is thrown back toward here (not toward the nearest way out,
@@ -8039,7 +8202,7 @@ function beginDay(holdMsg){
   document.body.classList.add('ready');
   $('gate').classList.add('away');
   const atDiary = startAtDiary;
-  reset();
+  reset(); camOpen = !!stage.open && !atDiary; camOpenT = camOff = 0;
   startWithMidori();
   placeDiary();
   if(!atDiary && !holdMsg) showStartMsg();   // (by the diary, past the ridge: the day's first word would be out of place)
@@ -8111,6 +8274,7 @@ let camRoomK = 1, camDropY = 0;       // trees in the way: how far out the camer
 let camYaw = 0;
 const CAM_YAW_FOLLOW = 1.1;
 let camLowK = 0;                     // how far the view has come down near the ground (stage.camLow)
+let camOpen = false, camOpenT = 0, camOff = 0;   // a day's opening picture (stage.open, 2027/01/01): how long it has stood, how long since the wings first beat
 let camReady = false, camPull = 1;   // camPull: the start's wide view (the flower field: the clock tower's top), drawn in once off
 
 function flight(dt){
@@ -8434,7 +8598,13 @@ function flight(dt){
   // a look around is a glance: once the fingers (or wheel) have been still
   // for a moment, the view eases back behind the bird. photo mode is where
   // the camera stays put.
-  if(finale){ lookYaw += .2*finYawK*dt; camZoom += (1.15*setts.camDist - camZoom)*Math.min(1, dt); }
+  /* the end of a day (S.close, 2027/01/01): the view comes in on the ring as it forms, turning toward the day's own best picture, and while they sing it draws back and down until
+     the ring is small, low before the land and the sky (the card comes up under them). close: {yaw: which way to look}, or {to:[x, z, how wide], side}: past that thing, which stands at the edge; elev: how high over them it ends (.17) */
+  const FC = finale && !finale.win && stage.close ? stage.close : null, fT = FC ? clock.elapsedTime - finale.t0 : 0;
+  if(FC){ const w = finale.yaw ?? (finale.yaw = closeYaw(FC, finale.center, finale.R || 1.6));
+    if(lookId === null && pinch0 <= 0){ const d = wrapA(w + .09*Math.sin(fT*.16) - camYaw - lookYaw); finYawV += (THREE.MathUtils.clamp(d*.5, -.24, .24)*finYawK - finYawV)*Math.min(1, 1.1*dt); lookYaw += finYawV*dt; lookPitch *= 1 - Math.min(1, .8*dt); }
+    camZoom += (setts.camDist - camZoom)*Math.min(1, dt); }
+  else if(finale){ lookYaw += .2*finYawK*dt; camZoom += (1.15*setts.camDist - camZoom)*Math.min(1, dt); }
   camIdle = (finale || walking || lookId !== null || pinch0 > 0 || key.Equal || key.NumpadAdd || key.Minus || key.NumpadSubtract) ? 0 : camIdle + dt;
   const backRate = CAM_BACKS[setts.camBack|0];
   if(camIdle > CAM_HOLD && backRate > 0){
@@ -8449,21 +8619,27 @@ function flight(dt){
   // bird quickly sideways and slowly up and down, and the camera rides
   // up and down with that point so its tilt barely changes.
   camSpd += (speed - camSpd) * (1 - Math.exp(-0.8*dt));
+  /* a day opens on a picture of its own (stage.open, 2027/01/01): the bird small, low in it, before the way it is to go; drawn in very slowly while it sits,
+     and once it flies the view eases into the usual one over 6 s. open: {far: m, elev: how high over it (radians), up: m the view looks over its head, yaw} */
+  if(camOpen){ camOpenT += dt; if(!grounded || walking || finale) camOff += dt; if(camOff > 6 || photo) camOpen = false; }
+  const O = camOpen ? stage.open : null, oK = O ? 1 - THREE.MathUtils.smootherstep(camOff, 0, 6) : 0;
   if(camPull > 1 && !grounded){ camPull = 1 + (camPull - 1)*Math.exp(-.4*dt); if(camPull < 1.003) camPull = 1; }   // (slowly in, once flying)
-  const dist = (9.5 + camSpd*0.16) * camZoom * (1 + flock.length*0.045) * (1 + camDiveK*.12) * camPull * (1 + (stage.dawn ? stage.dawn.wide : 0));   // room for the whole flock (stage.dawn.wide: the field opening out past the pass)
+  let dist = (9.5 + camSpd*0.16) * camZoom * (1 + flock.length*0.045) * (1 + camDiveK*.12) * camPull * (1 + (stage.dawn ? stage.dawn.wide : 0)); if(oK > 0) dist += (O.far*camZoom*(1.12 - .12*THREE.MathUtils.smoothstep(camOpenT, 0, 16)) - dist)*oK;   // room for the whole flock (stage.dawn.wide: the field opening out past the pass)
+  /* (near: the ring across the upright screen; then back, by half as much again and more) */
+  const fIn = FC ? THREE.MathUtils.smootherstep(fT, 0, 5.5) : 0, fOut = FC ? THREE.MathUtils.smootherstep(fT, 6, 17) : 0; if(FC) dist += (closeDist(finale.R || 1.6)*(1 + .62*fOut)*camZoom - dist)*fIn;
   if(!camReady) camYaw = heading;
   // on foot the view stays put; in the air it swings round after the bird
   if(!walking){
     const kY = 1 - Math.exp(-CAM_YAW_FOLLOW*dt);
     camYaw += Math.atan2(Math.sin(heading-camYaw), Math.cos(heading-camYaw)) * kY;
   }
-  const eye  = camYaw + lookYaw;
+  const eye  = camYaw + lookYaw + (oK > 0 ? (O.yaw || 0)*oK : 0);
   camDiveK += ((diveOn ? 1 : 0) - camDiveK) * Math.min(1, 2.2*dt);
   // (S.camLow, 2027/01/01) near the ground the view comes down with the bird, over some seconds, so the flowers stand against the sky
   // (it looked down on them from the same height as from high up). not in the photo mode, the dance, or the wide view of the start
   { const C = stage.camLow, low = C && !finale && !photo ? (1 - THREE.MathUtils.smoothstep(h, C.h[0], C.h[1]))*(1 - THREE.MathUtils.smoothstep(camPull, 1, 1.5))*C.by : 0, high = C && C.over && !finale && !photo ? THREE.MathUtils.smoothstep(bird.position.y, C.over[0], C.over[1])*C.over[2] : 0;   // (over: from this height to that, by so much: over the star night's clouds, for the sky)
     camLowK += (Math.max(low, high) - camLowK)*(camReady ? 1 - Math.exp(-dt/(C ? C.t : 1)) : 1); }
-  const elev = THREE.MathUtils.clamp(BASE_ELEV - camLowK + lookPitch + camDiveK*.28 + finCamUp, -1.25, 1.45);
+  const elev = THREE.MathUtils.clamp(((BASE_ELEV - camLowK)*(1 - oK) + (oK > 0 ? O.elev*oK : 0))*(1 - fIn) + fIn*(.44 + ((FC && FC.elev || .17) - .44)*fOut) + lookPitch + camDiveK*.28 + finCamUp, -1.25, 1.45);
   aimPt.getWorldPosition(camAim);
   if(finale){ camAim.set(finale.center.x, camAim.y, finale.center.z); }
   if(!camReady) camFocus.copy(camAim);
@@ -8494,7 +8670,7 @@ function flight(dt){
   // hold the turn and lift over it, and only ease back down once it's clear
   if(finale){
     _fcA.copy(camFocus).y += .6;
-    const hid = stage.blocks(_fcA, camPos) || (stage.groundAt(camPos.x, camPos.z) ?? -1e9) > camPos.y - .8;
+    const hid = stage.blocks(_fcA, camPos) || (stage.groundAt(camPos.x, camPos.z, camPos.y + 2, camPos.y) ?? -1e9) > camPos.y - .8;   // (from the camera down: the leaves of a tree it goes under are not ground)
     // once the hill has got in the way, rise and stay up for the rest of the dance
     // (coming back down only meant being hidden again: a bounce)
     if(hid){ finCamTgt = Math.min(1, finCamTgt + .5*dt); finHold = 1.5; }
@@ -8502,7 +8678,7 @@ function flight(dt){
     finCamUp += (finCamTgt - finCamUp) * (1 - Math.exp(-.8*dt));   // slow, smooth ease
     // ease the circling to a stop while lifting, and back up after: no on/off stutter
     finYawK += ((finHold > 0 ? 0 : 1) - finYawK) * (1 - Math.exp(-1.2*dt));
-  } else { finCamTgt = 0; finHold = 0; finYawK = 1; finCamUp += (0 - finCamUp)*(1 - Math.exp(-1.5*dt)); }
+  } else { finCamTgt = 0; finHold = 0; finYawK = 1; finYawV = 0; finCamUp += (0 - finCamUp)*(1 - Math.exp(-1.5*dt)); }
   if(!camReady){ camera.position.copy(camPos); camReady = true; }
   const kP = 1 - Math.exp(-4.0*dt);
   camera.position.x += (camPos.x - camera.position.x)*kP;
@@ -8510,7 +8686,7 @@ function flight(dt){
   // not lerped in flight (see above); during the dance the ground under the
   // camera keeps changing on the slope, so there it eases like x and z
   if(finale) camera.position.y += (camPos.y - camera.position.y)*kP; else camera.position.y = camPos.y;
-  camera.lookAt(camFocus);   // horizon stays level; only the bird banks
+  if(oK > 0 || fOut > 0) camera.lookAt(camFocus.x, camFocus.y + (oK > 0 ? O.up*oK : 0) + fOut*dist*.17, camFocus.z); else camera.lookAt(camFocus);   // horizon stays level; only the bird banks
   stage.update(dt, camera, bird.position);
 
   // --- hud ---
@@ -9199,6 +9375,32 @@ for(let i=0;i<48;i++){
   sp.visible = false; sp.userData = {life:0, v:new THREE.Vector3(), ph:0};
   scene.add(sp); notes.push(sp);
 }
+/* the tie (2027/01/01, 羽結び): a bird won over by the song is joined to the leader by a thread of light. it runs out from the leader with one turn in it, the turn
+   draws tight as the bird takes wing, and the thread goes to nothing from both ends. in the colour of the note that won it. drawn by its own shader (no picture) */
+const TIE = {out:.55, tight:1.15, off:1.35, end:2.2, seg:72}, ties = [];
+function tieNew(){
+  const g = new THREE.PlaneGeometry(1, 1, TIE.seg, 1), m = new THREE.ShaderMaterial({transparent:true, depthWrite:false, side:THREE.DoubleSide, fog:false,
+    uniforms:{uA:{value:new THREE.Vector3()}, uB:{value:new THREE.Vector3()}, uC:{value:new THREE.Color()}, uK:{value:new THREE.Vector4()}, uPx:{value:.001}},   /* uK: the age, how far out it has run, how wide its turn, how far gone */
+    vertexShader:`uniform vec3 uA, uB; uniform vec4 uK; uniform float uPx; varying vec2 vP; varying float vW;
+      vec3 at(float t){ vec3 d = uB - uA, f = normalize(vec3(d.x, 0., d.z) + 1e-4), s = vec3(-f.z, 0., f.x); float L = length(d), th = 6.2832*smoothstep(.34, .66, t), b = sin(3.14159*t);
+        return uA + d*t + vec3(0., 1., 0.)*(b*L*.075 + uK.z*(1. - cos(th)) + b*.10*sin(t*9. - uK.x*4.)) + f*uK.z*sin(th) + s*b*(.16*sin(t*6. + uK.x*3.) + uK.z*.35*sin(th)); }
+      void main(){ float t = uv.x; vec3 p = at(t), q = at(t + .004) - at(t - .004), v = cameraPosition - p; float dc = length(v); vec3 sd = normalize(cross(q, v)); vW = max(.10, dc*uPx*7.);
+        vP = vec2(t, uv.y*2. - 1.); gl_Position = projectionMatrix*viewMatrix*vec4(p + sd*vP.y*vW, 1.); }`,
+    fragmentShader:`uniform vec3 uC; uniform vec4 uK; varying vec2 vP; varying float vW;
+      void main(){ float t = vP.x, v = abs(vP.y), core = 1. - smoothstep(.10, .34, v), soft = (1. - v)*(1. - v), on = 1. - smoothstep(uK.y - .06, uK.y, t), e = min(t, 1. - t)*2., go = smoothstep(uK.w - .25, uK.w, e + .0001), run = .75 + .25*sin(t*34. - uK.x*15.), tip = exp(-pow((t - uK.y + .02)*16., 2.))*step(uK.y, 1.02);
+        float a = (core*.95 + soft*.62)*run*on*mix(1., go, step(.001, uK.w)) + tip*soft*.6*on; if(a < .004) discard; gl_FragColor = linearToOutputTexel(vec4(mix(uC, vec3(1.), min(1., core*.80 + tip*.4)), min(a, 1.))); }`});
+  const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 19; scene.add(o); o.userData = {m:null, t:9}; ties.push(o); return o;
+}
+function tieTo(m, midi, ring){ const o = ties.find(t=>!t.visible) || (ties.length < 16 ? tieNew() : ties[0]); o.userData.m = m; o.userData.t = 0; o.userData.ring = ring || null;   /* (ring: {from, stay}: from that bird (null: the leader), no turn in it, for so many s; m null: to the leader) */
+   o.material.uniforms.uC.value.setHex(NOTE_COL[((midi % 12) + 12) % 12]); o.visible = true; }
+function tieTick(dt){
+  for(const o of ties){ if(!o.visible) continue; const u = o.userData, U = o.material.uniforms, G = u.ring, a = u.t += dt, more = G ? G.stay : 0; if(a > TIE.end + more || !G && (!u.m || !u.m.g.visible) || G && !finale){ o.visible = false; u.m = u.ring = null; continue; }
+    const S = (a0, a1)=>{ const k = Math.min(1, Math.max(0, (a - a0)/(a1 - a0))); return k*k*(3 - 2*k); };
+    if(!pSpine && model) model.traverse(q=>{ if(q.name === 'spine' && !pSpine) pSpine = q; });
+    const at = (m, v)=>{ if(m) glowAt(m, v); else if(pSpine) pSpine.getWorldPosition(v); else v.copy(bird.position).y += .45; }; at(G ? G.from : null, U.uA.value); at(u.m, U.uB.value);
+    const L = U.uA.value.distanceTo(U.uB.value); U.uK.value.set(a, 1.06*S(0, TIE.out), G ? 0 : Math.min(1.5, Math.max(.28, L*.055))*(1 - S(TIE.out*.8, TIE.tight)), S(TIE.off + more, TIE.end + more)*1.25); U.uPx.value = 2*Math.tan(camera.fov*Math.PI/360)/innerHeight;
+    if(!G && !u.rung && a >= TIE.out){ u.rung = true; songOut(u.m.g.position, 1); } if(a < TIE.out) u.rung = false; }
+}
 let noteNext = 0;
 function emitNote(pos, midi, big=1){
   const sp = notes[noteNext]; noteNext = (noteNext+1)%notes.length;
@@ -9653,6 +9855,7 @@ class Mate {
     return out.add(_w.set(0,.35,0));
   }
   voice(midi, style){
+    if(this.state === 'follow' || this.state === 'ground' || this.state === 'joining' || this.state === 'finale') songOut(this.g.position, .6);
     _v.copy(this.g.position).sub(camera.position);
     const d = _v.length();
     _w.set(1,0,0).applyQuaternion(camera.quaternion);
@@ -9692,7 +9895,7 @@ class Mate {
   recall(midi, now){
     if(now - (this.lostAt || 0) < RECALL_AFTER || flock.length >= stage.maxFlock) return;
     this.state = 'follow'; if(this.seaGlow) this.seaGlow.visible = false;
-    flock.push(this);
+    flock.push(this); tieTo(this, midi);
     this.echoes.push({m:midi, at:now + .3});
     toast(`${nameOf(this.def)} が戻ってきた`);
     updateMateHud();
@@ -9905,7 +10108,7 @@ class Mate {
       if(now - this.lastHeard > 4) this.heard = Math.max(0, this.heard - dt*.6);
       // a bird on its way in (joining) already holds a place: two answering at once can't both take the last one
       if(this.heard >= needFor(this) && flock.length + mates.filter(m=>m.state==='joining').length < stage.maxFlock){
-        this.state = 'joining'; this.joinAt = now + .9;
+        this.state = 'joining'; this.joinAt = now + .9; tieTo(this, lastPitch);
         toast(`${nameOf(this.def)} が群れに加わった`);
         break;
       }
@@ -10740,7 +10943,7 @@ function sing(){
   const midi = pool[i]; lastPitch = midi;
   Sound.chirp(midi, 1, 0, 0, voiceCents(leadDef()));
   if(head){ head.getWorldPosition(_h); _h.y += .35; } else _h.copy(bird.position).y += 1;
-  emitNote(_h, midi);
+  emitNote(_h, midi); songOut(bird.position);
   const now = clock.elapsedTime;
   singUntil = now + 1.4;
   if(grounded && clips.sing) play('sing', .2);
@@ -10805,7 +11008,7 @@ function startFinale(){
     if(ok){ C = new THREE.Vector3(cx, bird.position.y, cz); base = h + Math.PI; }
   }
   if(!C){ C = new THREE.Vector3(bird.position.x + Math.sin(heading)*R, bird.position.y, bird.position.z + Math.cos(heading)*R); base = heading + Math.PI; }
-  finale = {center:C, t1:null, t0:clock.elapsedTime, members:uniq, chorusAt:0, shown:false};
+  finale = {center:C, R, t1:null, t0:clock.elapsedTime, members:uniq, chorusAt:0, shown:false, tied:0};
   if(stage.ending) Sound.switchTo(stage.ending);         // (the star night: its ending song once the flock has come home, 10/21)
   let acc = .4;
   uniq.forEach((m,i)=>{
@@ -11213,6 +11416,8 @@ function finaleTick(dt){
       if(who) who.voice(midi, 1);
       else { Sound.chirp(midi, .9, 0, 0); if(head){ head.getWorldPosition(_h); _h.y += .35; emitNote(_h, midi); } }
     }
+    /* a thread of light goes round the ring from bird to bird while they sing, from the leader back to it, and holds till after the card is up */
+    { const M = finale.members, n = M.length; if(n && finale.tied <= n && el > FIN_HOP + .9 + finale.tied*.22){ const i = finale.tied++; tieTo(i < n ? M[i] : null, [0, 7, 2, 9, 4, 11, 5][i % 7], {from:i ? M[i - 1] : null, stay:4.6 - i*.10}); if(i === n) songOut(finale.center, 1); } }
     if(!finale.shown && el > FIN_HOP + FIN_SINGHOP + .4){ finale.shown = true; $('result').classList.add('on','fin'); }
   }
 }
@@ -11528,7 +11733,7 @@ function mateTick(dt){
   if(escort) escort.update(dt, now);
   if(escort && fullShown && !gathered && !finished && escort.state === 'away'
      && flock.length >= stage.maxFlock && !hawks.some(h=>h.state === 'carry') && stage.isGoal(bird.position.x, bird.position.z)) escortAppear();   // the guide only comes when no hawk holds one
-  finaleTick(dt);
+  finaleTick(dt); songTick(dt); tieTick(dt);
   updateNotes(dt, grounded ? null : V);
   if(!finale && grounded && current===clips.sing && now > singUntil) play('idle', .35);
 }
@@ -11629,11 +11834,11 @@ zs.add(zKey, zFill, zHemi);
 // the book's birds are in watercolour as in the game, and the paint takes its light from paintU (the day's, set as the day's scene
 // is drawn: at night, dark). the book sets its own while it draws, and puts the day's back after (11/16, user: dark thumbnails)
 { const keep = {sun:new THREE.Vector3(), light:new THREE.Vector3()}, _zd = new THREE.Vector3();
-  zs.onBeforeRender = (r, sc, cam)=>{ keep.sun.copy(paintU.uPaintSun.value); keep.light.copy(paintU.uPaintLight.value);
+  zs.onBeforeRender = (r, sc, cam)=>{ keep.sun.copy(paintU.uPaintSun.value); keep.light.copy(paintU.uPaintLight.value); keep.lit = paintU.uBirdLit.value; paintU.uBirdLit.value = 1; keep.rim = paintU.uBirdRim.value.w; paintU.uBirdRim.value.w = 0;
     _zd.copy(zKey.position).normalize().transformDirection(cam.matrixWorldInverse);
     paintU.uPaintSun.value.copy(_zd).add(_zd.set(-.45, .7, .55).normalize()).normalize();
     paintU.uPaintLight.value.set(1.02, 1.02, 1.02); };   // (the sea's day is ~1: calibrated there)
-  zs.onAfterRender = ()=>{ paintU.uPaintSun.value.copy(keep.sun); paintU.uPaintLight.value.copy(keep.light); }; }
+  zs.onAfterRender = ()=>{ paintU.uPaintSun.value.copy(keep.sun); paintU.uPaintLight.value.copy(keep.light); paintU.uBirdLit.value = keep.lit; paintU.uBirdRim.value.w = keep.rim; }; }
 
 /* ---- the plinth. the old one showed two seams: every growth ring was drawn
    from the same angle so their overlapping ends stacked into a radial line,
