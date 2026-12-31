@@ -7590,7 +7590,7 @@ function makeMountainStage(key = 'mountain'){
       hills.position.set(cam.position.x, 0, cam.position.z);
       if(storm) storm.update(dt, cam, focus); if(beachU) beachU.uBch.value.x += dt;
       if(star) star.update(dt, cam, focus);
-      leadU.value.set(bird.position.x, bird.position.y + .35, bird.position.z, .66);
+      leadU.value.set(bird.position.x, bird.position.y + .35, bird.position.z, .36);
       if(leafage) leafage.update(dt, cam);
       if(rainbow) rainbow.update(dt, dawn ? dawn.k > .8 : true);   // (only once the sun is up)
       if(dawn) dawn.update(dt, cam, focus);
@@ -7872,7 +7872,7 @@ vec3 flowerPaint(vec3 c, vec3 wp, float k, vec3 iv, vec3 m){
   vec3 leaf = c*mix(vec3(1.), uFlwLeaf*uFlwGap, smoothstep(.06, .5, cov));
   float fd = mix(1., .40, smoothstep(130., 460., D)); vec3 far = f < .996 ? flwLevel(leaf, wp, m, z0, .17*l0, fd, gu, th, a, b, dp, s1, iv) : vec3(0.); if(f > .004) far = mix(far, flwLevel(leaf, wp, m, z0*2., .17*l0 + .17, fd, gu, th, a, b, dp, s1, iv), f);
   // behind the leader, as seen from here, the dabs run together into one quiet wash, a shade deeper: a white bird over the white and the blue was lost among them (2027/01/01)
-  { vec3 bd = leadU.xyz - cameraPosition; float bl = max(length(bd), .1), hz = smoothstep(.9840, .9992, dot(V/D, bd/bl))*smoothstep(bl + 4., bl + 18., D)*leadU.w; if(hz > .004) far = mix(far, .96*mix(leaf, mix(s1, a, .30)*iv*uFlwLift, clamp(cov*.84, 0., .86)*uFlwStr), hz); }
+  { vec3 bd = leadU.xyz - cameraPosition; float bl = max(length(bd), .1), hz = smoothstep(.9900, .9992, dot(V/D, bd/bl))*smoothstep(bl + 4., bl + 18., D)*leadU.w; if(hz > .004) far = mix(far, .96*mix(leaf, mix(s1, a, .30)*iv*uFlwLift, clamp(cov*.84, 0., .86)*uFlwStr), hz); }
   float nd = 1. - smoothstep(18., 46., D); if(nd < .004) return far;
   float fp = max(min(length(dFdx(w)), length(dFdy(w))), 1e-4), many = clamp(cov*1.25, 0., 1.)*(.42 + .75*smoothstep(.30, .62, M.b*.4 + F.g*.6));
   vec4 q2 = flwDot(vec2(w.x*.836 - w.y*.549, w.x*.549 + w.y*.836), .40, fp, many), q1 = flwDot(vec2(w.x*.391 + w.y*.920, w.y*.391 - w.x*.920), .58, fp, many*.86), q0 = flwDot(vec2(w.x*.966 + w.y*.259, w.y*.966 - w.x*.259), .47, fp, many*.26);   // (each lot on its own slant: no grid)
