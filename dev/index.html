@@ -3502,7 +3502,7 @@ STAGES.flower = {
   maxFlock:7,
   treeShape:null,
   // (2027/01/01) the lake: lighter still and its two colours nearer each other (their borders showed as dark cracks), clear at its shore, the sky and the ranges in it
-  shallow:{at:[-90, 2150, 920], m:3.4, sand:0xf4ecd4, bed:0xcfd9b6, shoal:0xa6dbe2}, mirror:{k:.86, down:.40, shore:0xb7c99a, shoal:0xd6efe6, isle:{at:[441, 2643], r:[19, 7.8, 13.5], grass:0x9fc47c, trunk:0x6b4a3c, leaf:0xffa9cb}}, landTint:.6,
+  shallow:{at:[-90, 2150, 920], m:3.4, sand:0xf4ecd4, bed:0xcfd9b6, shoal:0xa6dbe2}, mirror:{k:.86, down:.40, shore:0xb7c99a, shoal:0xd6efe6, isle:{at:[441, 2643], r:[19, 7.8, 13.5], grass:0x9fc47c, trunk:0xa68a80, leaf:0xffa9cb}}, landTint:.6,
   seaDeep:0x93c5e4, seaLight:0xbde3ee,                    // (0x5a92b8, 0xb6dde6 till then. 11/19: lighter, as if lit from within: the water's own shader untouched, only its colours. 0x2f6a94, 0x8cc2d4)
   lighthouse:[24,-30],
   town:{x0:-150, x1:560, z0:1215, z1:1660, n:160, keep:[200,1400,58], streets:TOWN_STREETS, wall:TOWN_WALL, yard:true},
@@ -5359,8 +5359,13 @@ function makeMountainStage(key = 'mountain'){
   if(treeMats.bloom){ const m = treeMats.bloom, f = m.onBeforeCompile;      // the blossoms glow as the flowers on the land do
     m.onBeforeCompile = sh=>{ f(sh); sh.uniforms.uLandGlow = landGlowU; sh.fragmentShader = 'uniform float uLandGlow;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb*uLandGlow*.8;'); };
     m.customProgramCacheKey = ()=>'shadowed-inst-bloom'; }
+  // (a blossoming tree's trunk inside its crown: in the blossoms' own shade. as brown as below, it showed through their gaps as black specks, like soot. 2027/01/01)
+  if(S.bloom){ const m = treeMats.bloomTrunk = withShadowInst(new THREE.MeshLambertMaterial({color:0xffffff, map:TREE_TEX.bark, bumpMap:TREE_TEX.barkH, bumpScale:TREE_BUMP.trunk})); barked(m, 1.1); const f = m.onBeforeCompile, key = m.customProgramCacheKey();
+    m.onBeforeCompile = sh=>{ f(sh); sh.uniforms.uLandGlow = landGlowU; sh.vertexShader = 'varying float vCr;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCr = position.y;');
+      sh.fragmentShader = 'uniform float uLandGlow; varying float vCr;\n' + sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  { float cr = .88*smoothstep(2.9, 4.0, vCr); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.78, .40, .53), cr); totalEmissiveRadiance += diffuseColor.rgb*uLandGlow*.55*cr; }'); };
+    m.customProgramCacheKey = ()=>key + '-bl'; }
   farTint(treeMats.trunk); farTint(treeMats.leaf);      // the forest, the bushes and the bank grass
-  for(const k of ['trunk', 'leaf', 'goal', 'goalTrunk', 'fruit', 'bloom']) if(treeMats[k]) withPools(treeMats[k], poolU);   // (the shafts' light on them too)
+  for(const k of ['trunk', 'leaf', 'goal', 'goalTrunk', 'fruit', 'bloom', 'bloomTrunk']) if(treeMats[k]) withPools(treeMats[k], poolU);   // (the shafts' light on them too)
   // the great tree's own haze (GOAL_FOG_K), so it shows from the start
   for(const k of ['goal', 'fruit', 'goalTrunk']){
     const m = treeMats[k], f = m.onBeforeCompile, key = m.customProgramCacheKey ? m.customProgramCacheKey() : 'x';
@@ -5393,7 +5398,7 @@ function makeMountainStage(key = 'mountain'){
     const Y = new THREE.Vector3(0,1,0);
     const great = trees.filter(t=>t.big), G = goalKind.parts, sets = [];
     kinds.forEach((K, i)=>{ if(!K.parts) return; const list = trees.filter(t=>!t.big && t.k % kinds.length === i);
-      sets.push(['trunk', K.parts.wood, list, treeMats.trunk], ['leaf', K.parts.leaf, list.filter(t=>!t.bloom), treeMats.leaf], ['bloom', K.parts.leaf, list.filter(t=>t.bloom), treeMats.bloom]); });
+      sets.push(['trunk', K.parts.wood, list.filter(t=>!t.bloom), treeMats.trunk], ['trunk', K.parts.wood, list.filter(t=>t.bloom), treeMats.bloomTrunk], ['leaf', K.parts.leaf, list.filter(t=>!t.bloom), treeMats.leaf], ['bloom', K.parts.leaf, list.filter(t=>t.bloom), treeMats.bloom]); });
     if(G) sets.push(['trunk', G.wood, great, treeMats.goalTrunk], ['goal', G.leaf, great, treeMats.goal], ['fruit', G.fruit, great, treeMats.fruit]);
     for(const [key, geo, list, mat] of sets){
       if(!geo || !list.length) continue;
