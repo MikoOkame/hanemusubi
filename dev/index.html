@@ -1421,12 +1421,13 @@ function makeCull(){
 function makeLeafage(root, o = {}){
   const MAX = o.max || 12000, base = new THREE.PlaneGeometry(1, 1).translate(0, .20, 0), g = new THREE.InstancedBufferGeometry(); g.index = base.index; for(const k of ['position', 'normal', 'uv']) g.setAttribute(k, base.attributes[k]);
   const at = (name, w)=>{ const A = new THREE.InstancedBufferAttribute(new Float32Array(MAX*w), w); A.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, A); return A; }, aPos = at('aPos', 3), aNrm = at('aNrm', 3), aCol = at('color', 3), aSz = at('aSz', 4); g.instanceCount = 0;
+  let sits = 0;   // (the leader sitting, 0…1)
   const U = {uLeafT:{value:leafAtlas()}, uLfT:{value:0}, uLfB:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLfG:o.glow || {value:0}}, mat = new THREE.MeshLambertMaterial({color:0xffffff, vertexColors:true});
   mat.onBeforeCompile = sh=>{ Object.assign(sh.uniforms, U);
     sh.vertexShader = 'attribute vec3 aPos, aNrm; attribute vec4 aSz; uniform float uLfT; uniform vec4 uLfB[8]; varying vec3 vLf; varying float vLfN;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
   vec3 toC = cameraPosition - aPos, lR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), lU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); float dc = length(toC), pic = floor(aSz.z), ph = aSz.y*43.;
   float ls = aSz.x*smoothstep(aSz.w, aSz.w*.74, dc)*smoothstep(1.4, 3.6, dc); for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*smoothstep(lr, lr*.36, length(aPos - b.xyz)); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
-  { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), rr = (b.w > 1.5 ? .30 : .10) + aSz.x*.56; if(t > 0. && t < L + 1.) ls *= 1. - .94*smoothstep(rr*1.35, rr*.75, length(q - e*(t/max(L, .1)))); }   /* (none of them between the view and the leader: sitting on a crown it was lost behind them) */
+  { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), si = clamp(b.w - 1., 0., 1.), rr = .10 + .22*si + aSz.x*.56; if(t > 0. && t < L + 1.) ls *= 1. - .94*smoothstep(rr*1.35, rr*.75, length(q - e*(t/max(L, .1)))); }   /* (none of them between the view and the leader: sitting on a crown it was lost behind them) */
   vec2 od = vec2(dot(aNrm, lR), dot(aNrm, lU)) + .42*vec2(cos(ph*3.1), sin(ph*3.1)); od /= max(length(od), .02); float sw = (sin(uLfT*1.3 + ph + aPos.x*.12) + .5*sin(uLfT*2.9 + ph*1.7))*.05; od = vec2(od.x - od.y*sw, od.y + od.x*sw);
   vec2 lq = position.x*vec2(od.y, -od.x) + position.y*od; vec3 transformed = aPos + (lR*lq.x + lU*lq.y)*ls + aNrm*ls*.05 + toC/dc*ls*.16; vLf = vec3((pic + (fract(ph*7.3) < .5 ? uv.x : 1. - uv.x))*.25, uv.y, step(1.5, pic)); vLfN = aNrm.y;`);
     sh.fragmentShader = 'uniform sampler2D uLeafT; uniform float uLfG; varying vec3 vLf; varying float vLfN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
@@ -1448,7 +1449,7 @@ function makeLeafage(root, o = {}){
   const smooth01 = v=>{ v = Math.max(0, Math.min(1, v)); return v*v*(3 - 2*v); };
   return {mesh, mat, get count(){ return g.instanceCount; }, set(L){ list = L; last.x = 1e9; },
     update(dt, cam){ U.uLfT.value += dt; if(cam.position.distanceToSquared(last) > 36) fill(cam.position); if(!mesh.visible) return;
-      let n = 0; const B = U.uLfB.value, put = (q, w)=>{ if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; put(bird.position, grounded ? 2 : 1); for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) put(m.g.position, m.state === 'perched' || m.state === 'ground' ? 2 : 1); } for(;n<8;n++) B[n].w = 0; }};
+      let n = 0; const B = U.uLfB.value, put = (q, w)=>{ if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); put(grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16 ? perchAt : bird.position, 1 + sits); for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) put(m.g.position, m.state === 'perched' || m.state === 'ground' ? 2 : 1); } for(;n<8;n++) B[n].w = 0; }};
 }
 
 /* the standing flowers' pictures (2027/01/01): a clump of flowers to a picture, blades at its foot and the heads over them at their own
@@ -3190,7 +3191,7 @@ STAGES.mountain = {
   sky:{thin:.85, heap:.95, pale:.80, glow:1, turn:.62, up:.85},
   // (2027/01/01) the far land in the air, the light on the river and the lake, the clouds' and the trees' shadows, the ground's own light; the view coming down when low
   air:{cols:[0xc8e2cc, 0xb2d2e2, 0xbecdec], max:[.95, .88], spur:.17, wood:.05, mist:0xf8f5ea, floor:[24, 70, .62]},
-  glint:{k:.40, down:.03, sun:.55, shore:0xa9c8b0, rise:[.10, .40], stand:[{at:[580, 1380], r:200, h:104, p:2, cols:[0x90b56e, 0xdcb4d0]}, {at:[580, 1380], y:134, r:16, ry:13, stem:16, col:0x5f9484, trunk:0x7a5a4c}, {at:[580, 1380], from:150, to:420, w:3, col:0xfff0c0}]}, water:{deep:0x74b0b4, light:0xc4e2d4}, cloudSh:{k:.30, size:760, wind:[6, 2.5]}, treeSh:.55, treeShAt:[-160, -260, 1760],
+  birdUnder:[0xc4d09a, .16], glint:{k:.40, down:.03, sun:.55, shore:0xa9c8b0, rise:[.10, .40], stand:[{at:[580, 1380], r:200, h:104, p:2, cols:[0x90b56e, 0xdcb4d0]}, {at:[580, 1380], y:134, r:16, ry:13, stem:16, col:0x5f9484, trunk:0x7a5a4c}, {at:[580, 1380], from:150, to:420, w:3, col:0xfff0c0}]}, water:{deep:0x74b0b4, light:0xc4e2d4}, cloudSh:{k:.30, size:760, wind:[6, 2.5]}, treeSh:.55, treeShAt:[-160, -260, 1760],
   landGlow:.24, fieldGlow:.22, landTint:.4, backlit:.5, close:{yaw:2.75, elev:.31}, open:{far:14, elev:.17, up:2.8}, camLow:{h:[5, 26], by:.13, t:2.6}, leaf:0x9cc682,
   ground:{grass:0xb8d892, meadow:0xd6e29c, gravel:.75},
   sun:STAGES.sea.sun, sunColor:0xfff0dc, sunI:1.7,       // same light as the sea: the painted shadows lean the same way
@@ -3262,7 +3263,7 @@ STAGES.storm = {
   // dusk: the start. S.night: by the lighthouse (stormDusk eases from one to the other as the flock gets on)
   skyTop:0x75808f, skyBottom:0xc4ae9c, glow:0xe0a47a,
   sky:{thin:.5, heap:.22, pale:.15, glow:1.2, turn:.3, up:.7, deck:[1, .135, .62]},   // (2027/01/01: a low ceiling over a break of light, rain hanging far off)
-  glint:{k:.62, down:0, sun:.5}, landGlow:.10, fieldGlow:.06, landTint:.45, backlit:.7, birdGlow:.1,
+  birdUnder:[0xc0a896, .10], glint:{k:.62, down:0, sun:.5}, landGlow:.10, fieldGlow:.06, landTint:.45, backlit:.7, birdGlow:.1,
   ground:{grass:0xa3c29a, meadow:0xbccba0, sand:0xe0dace}, beach:{y:0, wet:1}, shore:{wood:[[2.9, -3.8, .35, 2.7], [-9, 12, 2.2, 4.2], [14, 30, 1.1, 3.8], [-22, 74, .3, 4.6], [30, 92, 2.7, 3.6]], bits:[[-1, -5, 6, 26], [0, 10, 14, 34], [0, 70, 34, 60], [6, 108, 40, 60]]}, close:{to:[-1145, 2542, 5.4], side:-1}, open:{far:16, elev:.10, up:3.6}, camLow:{h:[5, 26], by:.12, t:2.6},
   // (2027/01/01) the far land in the rain (S.air): the headlands stood as one flat slab each. these colours are the dusk's: they darken with the hour's fog, and go to clear.air as the sky opens
   air:{cols:[0x687a6b, 0x636f7c, 0x69728a], max:[.90, .86], spur:.20, wood:.05, mist:0xa9a6a6, floor:[1, 26, .46]},
@@ -3494,6 +3495,7 @@ STAGES.flower = {
   cap:{soft:300, hard:380}, lakeCap:{soft:300, hard:380},
   hawks:null,
   noLoss:true,                                            // nothing lost (user: no enemies here)
+  birdUnder:[0xf2d8ee, .26],
   birdGlow:.2,                                            // as the star night's at the dawn, less as the light comes (S.dawn.glow)
   cloud:0xfaf3ee,
   bushes:{target:60, perRock:[0, 1]},
@@ -3578,7 +3580,8 @@ STAGES.flower = {
 // its pink paint, the land under them its own green)
 // (meadow: what grows on its open ground round the camera: which picture, which kind's colours, up to which lot: white, yellow, a little blue, grass)
 // (the storm's cliffs: long grass lying down before the wind, a few white flowers)
-STAGES.storm.flowers = {...STAGES.flower.flowers, dune:[[-2.0, -8.6, 1.5, 1], [2.3, -9.8, 1.4, 1], [3.7, -2.2, 1.9, 1], [-3.9, .6, 2, 1], [15, 9, 8, .9], [-13, 15, 7, .8], [24, 34, 10, .8], [-25, 38, 11, .9], [11, -13, 7, .7], [-28, 2, 9, .7], [36, 6, 10, .8], [-10, 62, 8, .6], [19, 70, 9, .6], [44, 58, 12, .8], [-48, 72, 13, .8]], wild:26, more:null, drift:null, mapAt:[-300, -100], radius:150, meadow:[[10, 3, .52], [11, 3, .955], [6, 3, .98], [7, 3, 9]]};
+STAGES.storm.flowers = {...STAGES.flower.flowers, dune:[[-2.0, -8.6, 1.5, 1], [2.3, -9.8, 1.4, 1], [3.7, -2.2, 1.9, 1], [-3.9, .6, 2, 1], [15, 9, 8, .9], [-13, 15, 7, .8], [24, 34, 10, .8], [-25, 38, 11, .9], [11, -13, 7, .7], [-28, 2, 9, .7], [36, 6, 10, .8], [-10, 62, 8, .6], [19, 70, 9, .6], [44, 58, 12, .8], [-48, 72, 13, .8]], wild:26, more:null, drift:null, mapAt:[-300, -100], radius:150, meadow:[[10, 3, .42], [11, 3, .72], [6, 3, .84], [7, 3, .97], [0, 0, 9]],
+  alpine:[-400, -300]};   // (2027/01/01: small white flowers in drifts on its hills, for when the moon comes out over the lighthouse: they were one plain green. only the meadows' drifts: the goal's hill all in flowers would be the fifth day's)
 STAGES.star.flowers = {...STAGES.flower.flowers, wild:20, more:null, drift:null, mapAt:[0, 0], radius:120, meadow:[[10, 3, .56], [11, 3, .90], [6, 3, .96], [7, 3, 9]]};
 STAGES.mountain.hollow = .8;                             // (2027/01/01: the hollows cooler and deeper, the backs of the hills lighter: they were one flat green)
 STAGES.mountain.flowers = {...STAGES.flower.flowers, goalHill:true, alpine:[-8, 84], wild:30,   /* (alpine: the goal hill's flowers run down its slopes, all of them out to GOAL_R less 8 m, none past GOAL_R and 84) */ more:null, drift:null, mapAt:[-120, 680],
@@ -4850,7 +4853,7 @@ function makeMountainStage(key = 'mountain'){
       // (its own copy of the noise, filtered anisotropically: the ground seen aslant blurred the mats and flowers flat along the view)
       const FN = PAINT_NOISE.clone(); FN.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); FN.needsUpdate = true;
       const MT = new THREE.DataTexture(FM.d, FM.N, FM.N); MT.wrapS = MT.wrapT = THREE.RepeatWrapping; MT.magFilter = MT.minFilter = THREE.NearestFilter; MT.needsUpdate = true;
-      const FU = {uFlwNoise:{value:FN}, uFlwStr:{value:S.flowers.paintStr ?? 1}, uFlwMap:{value:MT}, uFlwMapO:{value:new THREE.Vector3(FM.O[0], FM.O[1], 1/FM.S)}, uGrassT:{value:grassStrokes()}, uFlwDabs:{value:flowerDabs()}, uFlwLeaf:{value:new THREE.Color(S.flowers.leaf ?? 0x9cc07e)}, uFlwD:{value:S.flowers.deep.map(c=>new THREE.Color(c))}, uFlwM:{value:S.flowers.mid.map(c=>new THREE.Color(c))}, uFlwSun:{value:sunDir}, uGust:{value:gustAt}, ...treeShU};
+      const FU = {leadU, uFlwNoise:{value:FN}, uFlwStr:{value:S.flowers.paintStr ?? 1}, uFlwMap:{value:MT}, uFlwMapO:{value:new THREE.Vector3(FM.O[0], FM.O[1], 1/FM.S)}, uGrassT:{value:grassStrokes()}, uFlwDabs:{value:flowerDabs()}, uFlwLeaf:{value:new THREE.Color(S.flowers.leaf ?? 0x9cc07e)}, uFlwD:{value:S.flowers.deep.map(c=>new THREE.Color(c))}, uFlwM:{value:S.flowers.mid.map(c=>new THREE.Color(c))}, uFlwSun:{value:sunDir}, uGust:{value:gustAt}, ...treeShU};
       // the palette (S.flowers.pal of S.flowers.palettes: each kind's sunlit colour, its shade, its companion; the green's shade)
       const PL = S.flowers.palettes ? S.flowers.palettes[S.flowers.pal] : {paint:S.flowers.paint, shade:S.flowers.paint, comp:S.flowers.comp || S.flowers.paint, gap:[1, 1, 1]};
       PL.paint.forEach((c, i)=>{ FU['uFlw' + i] = {value:new THREE.Color(c)}; });
@@ -7544,7 +7547,9 @@ function makeMountainStage(key = 'mountain'){
     blocks, get groundUp(){ return lastNY; },
     name:S.name, blob, splash:mSplash, groundAt, spots, useProps, startHeading:hill && S.house.start ? (S.dawn ? Math.atan2(S.dawn.passX - hill.TOWER.x, S.dawn.pass - hill.TOWER.z) : hill.out) : TD.start ? TD.start[3] : toGoal,   /* the author's start locator's facing, else toward the goal */ camRoom:(f, p)=>Math.min(camRoom(f, p), propRoom(f, p)), camUnder:(f, p)=>{ const d = propUnder(f, p); return d < 0 ? d : camUnder(f, p); }, trunkPush, sweep:wreckSweep, get treeShape(){ return kinds[0].shape; }, get leaves(){ return leafage; }, cull, get goalShape(){ return goalKind.shape; }, goalFruit(){ const G = goalKind.parts, T = trees.find(t=>t.big); if(!G || !G.fruit || !T) return []; const P = G.fruit.attributes.position, out = [], c = Math.cos(T.a), sn = Math.sin(T.a), st = Math.max(1, Math.floor(P.count/400)); for(let i=0;i<P.count;i+=st){ const x = P.getX(i)*T.s, z = P.getZ(i)*T.s; out.push(new THREE.Vector3(T.x + x*c + z*sn, T.y + P.getY(i)*T.s, T.z - x*sn + z*c)); } return out; }, get treeList(){ return trees; }, get treeStats(){ return treeStats; }, get grassStats(){ return grassStats; },
 
-    maxFlock:S.maxFlock, rare:S.rare, open:S.open || null, close:S.close || null, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : landC0; }, get birdLit(){ return S.stars ? 1 + .55*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY, S.stars.cloudY + 45) : dawn ? 1 + .22*Math.max(0, dawn.k) : 1; }, camLow:S.camLow || null, backlit:S.backlit || 0,
+    maxFlock:S.maxFlock, rare:S.rare, open:S.open || null, close:S.close || null, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : landC0; }, get birdLit(){ return S.stars ? 1 + 4.2*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY + 4, S.stars.cloudY + 26) : dawn ? 1 + .22*Math.max(0, dawn.k) : 1; }, 
+    birdUnder(out, g){ if(S.stars) return out.set(.60, .61, .78).multiplyScalar(.95*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY + 4, S.stars.cloudY + 26)); const U = S.birdUnder; if(!U) return out.set(0, 0, 0); underC.set(U[0]); return out.set(underC.r, underC.g, underC.b).multiplyScalar(U[1]*g); },   // (over the star night's clouds a white bird was a black shape: the clouds light it from below)
+    camLow:S.camLow || null, backlit:S.backlit || 0,
     roost(i){ const r = roosts[i % roosts.length]; if(r.y===null) r.y = groundAt(r.x, r.z) + .02; return r; },
     isGoal:(x,z)=>Math.hypot(x-GOAL.x, z-GOAL.z) < GOAL_R, goalPt:GOAL, rainbow, fieldMid:S.fieldMid ? {x:S.fieldMid[0], z:S.fieldMid[1]} : GOAL,
     goal:GOAL,
@@ -7580,6 +7585,7 @@ function makeMountainStage(key = 'mountain'){
       hills.position.set(cam.position.x, 0, cam.position.z);
       if(storm) storm.update(dt, cam, focus); if(beachU) beachU.uBch.value.x += dt;
       if(star) star.update(dt, cam, focus);
+      leadU.value.set(bird.position.x, bird.position.y + .35, bird.position.z, .66);
       if(leafage) leafage.update(dt, cam);
       if(rainbow) rainbow.update(dt, dawn ? dawn.k > .8 : true);   // (only once the sun is up)
       if(dawn) dawn.update(dt, cam, focus);
@@ -7620,9 +7626,9 @@ const birdWater = {value:1}, birdWaterS = {value:1};   // (S: 1/the raw model's 
    where the paint pools; blooms, a dried wash's hard edge, the paper's grain, dry brush, the colour gathered at the silhouette.
    the colour the texture's, greyed a little and deepened. the whole is tinted by the scene's light (paintU.light: its sky and
    sun, so the night is dark), and nothing shines (the model's material had a little metal in it: the gloss) */
-const paintU = {uPaintSun:{value:new THREE.Vector3(0, 1, 0)}, uPaintLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintTint:{value:new THREE.Vector3(1, 1, 1)},   /* (uPaintTint: the land's and the trees' on top of it, the light's own colour: S.landTint) */ uPaintDeep:{value:.42}, uPaintAmt:{value:.5}, uBirdLit:{value:1}, uBirdLamp:{value:new THREE.Vector4(0, 0, 0, 0)}, uBirdRim:{value:new THREE.Vector4(0, 0, 1, 0)}, uBirdRimC:{value:new THREE.Color(1, 1, 1)}, uBack:{value:new THREE.Vector4(0, 0, 1, 0)}, uBackC:{value:new THREE.Color(1, 1, 1)}};   // (uBack: the sun's way in view space, and how strongly it lights the edges of what stands before it, on the land: S.backlit)
+const paintU = {uPaintSun:{value:new THREE.Vector3(0, 1, 0)}, uPaintLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintTint:{value:new THREE.Vector3(1, 1, 1)},   /* (uPaintTint: the land's and the trees' on top of it, the light's own colour: S.landTint) */ uPaintDeep:{value:.42}, uPaintAmt:{value:.5}, uBirdLit:{value:1}, uBirdLamp:{value:new THREE.Vector4(0, 0, 0, 0)}, uBirdRim:{value:new THREE.Vector4(0, 0, 1, 0)}, uBirdRimC:{value:new THREE.Color(1, 1, 1)}, uBirdUnder:{value:new THREE.Vector3()}, uBirdUp:{value:new THREE.Vector3(0, 1, 0)}, uBack:{value:new THREE.Vector4(0, 0, 1, 0)}, uBackC:{value:new THREE.Color(1, 1, 1)}};   // (uBack: the sun's way in view space, and how strongly it lights the edges of what stands before it, on the land: S.backlit)
 // (uPaintDeep: how dark the paint at full strength, of the colour)
-const PAINT_GLSL = `uniform float uWater, uPaintDeep, uPaintAmt; uniform vec3 uPaintSun, uPaintLight, uBirdRimC; uniform float uBirdLit; uniform vec4 uBirdRim, uBirdLamp;
+const PAINT_GLSL = `uniform float uWater, uPaintDeep, uPaintAmt; uniform vec3 uPaintSun, uPaintLight, uBirdRimC, uBirdUnder, uBirdUp; uniform float uBirdLit; uniform vec4 uBirdRim, uBirdLamp;
 float wHash(vec3 p){ p = fract(p*.3183099 + vec3(.1, .2, .3)); p *= 17.; return fract(p.x*p.y*p.z*(p.x + p.y + p.z)); }
 float wNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f);
   return mix(mix(mix(wHash(i), wHash(i + vec3(1., 0., 0.)), f.x), mix(wHash(i + vec3(0., 1., 0.)), wHash(i + vec3(1., 1., 0.)), f.x), f.y),
@@ -7683,10 +7689,10 @@ vec3 paintIt(vec3 c, vec3 n, vec3 v, vec3 p, float rimK){
   // (how strong, uPaintAmt: the less, the nearer to the bird's own colours with only a soft shade on them, 2027/01/01: at full strength a white bird in the sun was the grey of a stone.
   // the same half as in tomarigi and torimikuji, where the author settled on it, 12/31)
   // the soft side keeps its colours a little richer and gathers at the edge, so a flock far ahead over a pale sea still reads
-  vec3 s = max(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.34), 0.)*mix(vec3(.42, .45, .57), vec3(1.), smoothstep(.10, .74, dot(n, uPaintSun)*.5 + .5))*(1. - .38*smoothstep(.40, .95, pow(1. - max(dot(n, v), 0.), 1.5)));
+  float eg = smoothstep(.40, .95, pow(1. - max(dot(n, v), 0.), 1.5)); vec3 s = max(mix(vec3(dot(c, vec3(.3, .59, .11))), c, 1.34), 0.); vec3 su = s*(1. - .62*smoothstep(.30, .85, pow(1. - max(dot(n, v), 0.), 1.5))); s *= mix(vec3(.42, .45, .57), vec3(1.), smoothstep(.10, .74, dot(n, uPaintSun)*.5 + .5))*(1. - .38*eg);
   // (uBirdRim: the way to the sun in the view, and how much: flying toward it their edges catch the light, 2027/01/01)
   float re = pow(1. - clamp(dot(n, v), 0., 1.), 2.2)*smoothstep(-.1, .75, dot(-v, uBirdRim.xyz))*smoothstep(-.2, .5, dot(n, uBirdRim.xyz))*uBirdRim.w;
-  return mix(s*uPaintLight, col, uPaintAmt)*uBirdLit + (c*.8 + .14)*uBirdRimC*uPaintLight*re;   // (uBirdLit: more light on them than on the land: over the star night's clouds, stage.birdLit)
+  return mix(s*uPaintLight, col, uPaintAmt)*uBirdLit + (c*.8 + .14)*uBirdRimC*uPaintLight*re + su*uBirdUnder*clamp(.5 - .5*dot(n, uBirdUp), 0., 1.);   // (uBirdUnder: the light thrown up from below, by the flowers, the water, most of all the star night's clouds. uBirdLit: more light on them than on the land: over the star night's clouds, stage.birdLit)
 }
 /* a lamp near them (the star night's window: where it is in the view, how strong), on a face at -vp turned n */
 vec3 birdLamp(vec3 c, vec3 n, vec3 vp){ if(uBirdLamp.w < .001) return vec3(0.); vec3 l = uBirdLamp.xyz + vp; float d2 = dot(l, l); return c*vec3(1., .80, .56)*max(0., dot(n, l)*inversesqrt(d2)*.78 + .22)*uBirdLamp.w/(1. + d2*.018); }`;
@@ -7707,7 +7713,8 @@ scene.onBeforeRender = (r, sc, cam)=>{
   L.set(0, 0, 0);
   if(H) L.set(H.color.r, H.color.g, H.color.b).multiplyScalar(H.intensity*.3);
   if(S) L.add(_pd.set(S.color.r, S.color.g, S.color.b).multiplyScalar(S.intensity*.25));
-  const g = .3*L.x + .59*L.y + .11*L.z, T = paintU.uPaintTint.value.copy(L); L.set(g + (L.x - g)*.35, g + (L.y - g)*.35, g + (L.z - g)*.35);   // (mostly its brightness: its colour tinted the birds orange in the evening)
+  const g = .3*L.x + .59*L.y + .11*L.z, T = paintU.uPaintTint.value.copy(L); paintU.uBirdUp.value.set(0, 1, 0).transformDirection(cam.matrixWorldInverse); if(stage.birdUnder) stage.birdUnder(paintU.uBirdUnder.value, g); else paintU.uBirdUnder.value.set(.347, .630, .552).multiplyScalar(.10*g);
+  L.set(g + (L.x - g)*.35, g + (L.y - g)*.35, g + (L.z - g)*.35);   // (mostly its brightness: its colour tinted the birds orange in the evening)
   // (2027/01/01: the land and what stands on it take more of the light's own colour, S.landTint of it: a green field stayed as green in the blue hour as by day)
   { const k = stage.landTint || 0, C = k && stage.landHue, f = (a, b)=>1 + (THREE.MathUtils.clamp((a + .02)/(b + .02), .5, 1.7) - 1)*k; T.set(f(T.x, L.x), f(T.y, L.y), f(T.z, L.z));
     if(C){ const l = .3*C.r + .59*C.g + .11*C.b; T.x *= C.r/l; T.y *= C.g/l; T.z *= C.b/l; } }   // (the hour's own: its hue only)
@@ -7736,6 +7743,8 @@ const SONG_GLSL = `uniform vec4 uSong[5];
 float songAt(vec2 p, out vec2 away){ float s = 0.; away = vec2(0.); for(int i=0;i<5;i++){ vec4 q = uSong[i]; if(q.w > .01){ vec2 e = p - q.xy; float l = length(e), z = (l - q.z)/(l > q.z ? .8 + .05*q.z : 2.2 + .22*q.z), k = q.w*exp(-z*z); s += k; away += e/max(l, .1)*k; } } return s; }`;
 /* (the dance at a day's end: the flowers lie low in its ring, and a little on the way to the camera, so that the birds show: x, z, how wide, how much) */
 const danceClear = {value:new THREE.Vector4(0, 0, 0, 0)};
+let perchAt = null;   // (the prologue's branch, while the bird sits on it: the flight's own step takes the crown's top over it for the ground)
+const underC = new THREE.Color();
 let clearAt = null;   // (the same for the last picture of everyone: {x, z, r, k}, its back row and how wide, set by grand)
 const songRing = {value:Array.from({length:5}, ()=>new THREE.Vector4())}, songAge = [9, 9, 9, 9, 9], songK = [0, 0, 0, 0, 0];
 function songOut(p, k = 1){
@@ -7744,6 +7753,7 @@ function songOut(p, k = 1){
   if(songAge[b] < 1.5) return; songAge[b] = 0; songK[b] = k; songRing.value[b].set(p.x, p.z, 0, 0);
 }
 function songTick(dt){ { const D = danceClear.value, on = clearAt || (finale && !finale.win && finale.center); if(clearAt) D.set(clearAt.x, clearAt.z, clearAt.r, D.w); else if(on) D.set(finale.center.x, finale.center.z, (finale.R || 1.6) + 1.1, D.w); D.w += ((clearAt ? clearAt.k : on ? 1 : 0) - D.w)*Math.min(1, 1.2*dt); if(!on && D.w < .01) D.w = 0; } for(let i=0;i<5;i++){ if(songAge[i] > 4) continue; const a = songAge[i] += dt, u = Math.max(0, 1 - a/2.6); songRing.value[i].z = .4 + 27*(1 - Math.exp(-a*.95)); songRing.value[i].w = songK[i]*Math.min(1, a/.16)*u*u*(3 - 2*u); } }
+const leadU = {value:new THREE.Vector4(0, 0, 0, 0)};   // (where the leader is, w: how much the flowers behind it go soft)
 const gustAt = new THREE.Vector2();   // (how far the gusts over the flowers have gone: the land's sheen and the flowers' bending go by the same)
 /* the trees' long soft shadows on the land in a low sun (S.treeSh: how deep), drawn once into a chart of the land (treeShade in the stage).
    n: a wandering of the look-up, so their edges are leaves and the light comes through in spots. uTreeShO: the chart's corner (x, z), one over its side, how deep now */
@@ -7840,6 +7850,7 @@ vec3 flwLevel(vec3 leaf, vec3 wp, vec3 m, float z, float o, float fd, float gu, 
   return mix(leaf*(.70 + .70*T.g), fc*iv*uFlwLift, smoothstep(th - e, th + e, T.b)*uFlwStr);
 }
 // (iv: one over the grass picture under it. the flowers' colours are painted over the grass, not tinted by it: it is dark, .6 on average, and white flowers came out as grey stones)
+uniform vec4 leadU;
 vec3 flowerPaint(vec3 c, vec3 wp, float k, vec3 iv, vec3 m){
   vec2 w = wp.xz; vec3 V = wp - cameraPosition; float D = length(V);
   float l = max(log2(D/30.), 0.), l0 = floor(l), f = smoothstep(.34, .72, l - l0), z0 = exp2(l0);
@@ -7855,7 +7866,8 @@ vec3 flowerPaint(vec3 c, vec3 wp, float k, vec3 iv, vec3 m){
   float cov = clamp(pow(k, 1.3)*1.45 + (M.g - .5)*.34 + (M.r - .5)*.26 - .10, 0., 1.), th = mix(1.04, .10, cov), gu = smoothstep(.46, .68, texture2D(uFlwNoise, (w - uGust)/115.).r)*.10 + (M.g - .5)*.30;
   vec3 leaf = c*mix(vec3(1.), uFlwLeaf*uFlwGap, smoothstep(.06, .5, cov));
   float fd = mix(1., .40, smoothstep(130., 460., D)); vec3 far = f < .996 ? flwLevel(leaf, wp, m, z0, .17*l0, fd, gu, th, a, b, dp, s1, iv) : vec3(0.); if(f > .004) far = mix(far, flwLevel(leaf, wp, m, z0*2., .17*l0 + .17, fd, gu, th, a, b, dp, s1, iv), f);
-  // near: one by one, a low lot in their deep colour and a taller lot in the light, over the leaves
+  // behind the leader, as seen from here, the dabs run together into one quiet wash, a shade deeper: a white bird over the white and the blue was lost among them (2027/01/01)
+  { vec3 bd = leadU.xyz - cameraPosition; float bl = max(length(bd), .1), hz = smoothstep(.9840, .9992, dot(V/D, bd/bl))*smoothstep(bl + 4., bl + 18., D)*leadU.w; if(hz > .004) far = mix(far, .96*mix(leaf, mix(s1, a, .30)*iv*uFlwLift, clamp(cov*.84, 0., .86)*uFlwStr), hz); }
   float nd = 1. - smoothstep(18., 46., D); if(nd < .004) return far;
   float fp = max(min(length(dFdx(w)), length(dFdy(w))), 1e-4), many = clamp(cov*1.25, 0., 1.)*(.42 + .75*smoothstep(.30, .62, M.b*.4 + F.g*.6));
   vec4 q2 = flwDot(vec2(w.x*.836 - w.y*.549, w.x*.549 + w.y*.836), .40, fp, many), q1 = flwDot(vec2(w.x*.391 + w.y*.920, w.y*.391 - w.x*.920), .58, fp, many*.86), q0 = flwDot(vec2(w.x*.966 + w.y*.259, w.y*.966 - w.x*.259), .47, fp, many*.26);   // (each lot on its own slant: no grid)
@@ -12460,12 +12472,12 @@ const zHemi = new THREE.HemisphereLight(0xfff4e4, 0xb3b3dc, 1.0);
 zs.add(zKey, zFill, zHemi);
 // the book's birds are in watercolour as in the game, and the paint takes its light from paintU (the day's, set as the day's scene
 // is drawn: at night, dark). the book sets its own while it draws, and puts the day's back after (11/16, user: dark thumbnails)
-{ const keep = {sun:new THREE.Vector3(), light:new THREE.Vector3()}, _zd = new THREE.Vector3();
-  zs.onBeforeRender = (r, sc, cam)=>{ keep.sun.copy(paintU.uPaintSun.value); keep.light.copy(paintU.uPaintLight.value); keep.lit = paintU.uBirdLit.value; paintU.uBirdLit.value = 1; keep.rim = paintU.uBirdRim.value.w; paintU.uBirdRim.value.w = 0;
+{ const keep = {sun:new THREE.Vector3(), light:new THREE.Vector3(), under:new THREE.Vector3()}, _zd = new THREE.Vector3();
+  zs.onBeforeRender = (r, sc, cam)=>{ keep.sun.copy(paintU.uPaintSun.value); keep.light.copy(paintU.uPaintLight.value); keep.lit = paintU.uBirdLit.value; paintU.uBirdLit.value = 1; keep.rim = paintU.uBirdRim.value.w; paintU.uBirdRim.value.w = 0; keep.under.copy(paintU.uBirdUnder.value); paintU.uBirdUnder.value.set(0, 0, 0);
     _zd.copy(zKey.position).normalize().transformDirection(cam.matrixWorldInverse);
     paintU.uPaintSun.value.copy(_zd).add(_zd.set(-.45, .7, .55).normalize()).normalize();
     paintU.uPaintLight.value.set(1.02, 1.02, 1.02); };   // (the sea's day is ~1: calibrated there)
-  zs.onAfterRender = ()=>{ paintU.uPaintSun.value.copy(keep.sun); paintU.uPaintLight.value.copy(keep.light); paintU.uBirdLit.value = keep.lit; paintU.uBirdRim.value.w = keep.rim; }; }
+  zs.onAfterRender = ()=>{ paintU.uPaintSun.value.copy(keep.sun); paintU.uPaintLight.value.copy(keep.light); paintU.uBirdLit.value = keep.lit; paintU.uBirdRim.value.w = keep.rim; paintU.uBirdUnder.value.copy(keep.under); }; }
 
 /* ---- the plinth. the old one showed two seams: every growth ring was drawn
    from the same angle so their overlapping ends stacked into a radial line,
@@ -13485,7 +13497,7 @@ const Prologue = (()=>{
   function toWake(){
     setStage('sea'); bird.visible = true;
     reset(); play('sit', 0);
-    if(nest && nest.perch){ const P = nest.perch; bird.position.set(P.x, P.y, P.z); heading = wrapA(P.face + TREE.turn); }   // on its branch, across it
+    if(nest && nest.perch){ const P = nest.perch; bird.position.set(P.x, P.y, P.z); heading = wrapA(P.face + TREE.turn); perchAt = new THREE.Vector3(P.x, P.y, P.z); }   // on its branch, across it
     else { const gy = stage.groundAt(bird.position.x, bird.position.z, 50); if(gy !== null) bird.position.y = gy; }   // (on the rock: the flight sets it down only once it runs)
     bird.rotation.set(0, heading, 0); tilt.rotation.z = 0;
     bird.updateMatrixWorld(true); clearSide();
@@ -13913,7 +13925,7 @@ const Prologue = (()=>{
       neckEase(dt, 'calm', lookAt(tot - lookT0));   // (the look round runs on into the wait; before the flight's own neck turn, which is added onto the eased pose)
       flight(dt);
       if(grounded && nest && nest.perch){ const P = nest.perch; bird.position.set(P.x, P.y, P.z); }   // (leaves close over a branch read as the ground)
-      if(!grounded){ go('fly'); nk.on = false; }
+      if(!grounded){ go('fly'); nk.on = false; perchAt = null; }
       else wakeCam(1);
       return true;
     }
@@ -13962,7 +13974,7 @@ const Prologue = (()=>{
     B.classList.remove('pro', 'proCut', 'proFlap'); H.classList.remove('pro1');
     line(null); $('proTitle').classList.remove('on'); fade(false, true);
     releaseAll(); bird.visible = true;
-    seaStage.proIsle(null); nest = null; seaStage.goalIsle(true);
+    seaStage.proIsle(null); nest = null; perchAt = null; seaStage.goalIsle(true);
     setStage('sea');
     toTitle();
   }
