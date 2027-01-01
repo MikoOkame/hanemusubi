@@ -1434,7 +1434,7 @@ function flowerDabs(){
    (2027/01/01, user: coming up to a tree, its leaves slid out of it. they used to come one by one, the more the nearer, and the far ones drawn larger: between 140 and 75 m the tree
    changed its shape, then shrank. now a tree has all its leaves at their own size from so far off (LEAF_FAR) that a spray is some 4 px, and nothing of it changes from there on)
    leafAtlas: four pictures of 256 px: two sprays of leaves, two of blossom (R how light, A where there is something) */
-const LEAF_SPRAY = true, LEAF_FAR = 200;      // (LEAF_FAR: seen from this many times its own width; whole from .7 of that)
+const LEAF_SPRAY = true, LEAF_SEAT = .46, LEAF_FAR = 200;      // (LEAF_FAR: seen from this many times its own width; whole from .7 of that)
 let LEAF_ATLAS = null;
 function leafAtlas(){
   if(LEAF_ATLAS) return LEAF_ATLAS;
@@ -1489,10 +1489,28 @@ function padded(mat, lo = [.26, .36, .42], hi = [2.10, 1.84, 1.20], inn = [.50, 
     float L = mix(texture2D(uCrownT, q + .37*l0).r, texture2D(uCrownT, q*.5 + .37*l0 + .37).r, f), up = smoothstep(-.6, .6, vPd.w); L = clamp(L*.86 + up*.16, 0., 1.);
     diffuseColor.rgb *= mix(${V(inn)}, vec3(1.), smoothstep(20., 110., D))*mix(vec3(1.), mix(${V(lo)}, ${V(hi)}, L), 1. - smoothstep(320., 700., D))*mix(vec3(.74, .80, .88), vec3(1.05, 1.04, 1.), up); }`); };
     mat.customProgramCacheKey = ()=>key + '-pads' + lo + hi; return mat; }
+/* the brush runs as her UVs do (2027/01/02, user: the branches' grain did not follow their UVs. it ran straight up the world, right on a trunk and across every branch): along v, which is along the wood on each of its parts.
+   aBk = where a point is on its part, in metres: round it (u, by how many metres one of u is there: fewer toward a thin end, and part of the way back from that, or the strokes ran together into hairlines up a trunk) and along it */
+function barkRun(geo){ if(!geo || !geo.attributes.uv) return geo;
+  const P = geo.attributes.position, T = geo.attributes.uv, I = geo.index, n = P.count, nt = (I ? I.count : n)/3, at = new Map(), w = new Int32Array(n), up = [], out = new Float32Array(n*2);
+  const top = a=>{ while(up[a] !== a) a = up[a] = up[up[a]]; return a; }, ix = k=>I ? I.getX(k) : k, V = ()=>new THREE.Vector3();
+  for(let i=0;i<n;i++){ const k = [P.getX(i), P.getY(i), P.getZ(i)].map(v=>Math.round(v*1e3)).join(); let q = at.get(k); if(q === undefined){ at.set(k, q = up.length); up.push(q); } w[i] = q; }
+  for(let t=0;t<nt;t++){ const a = top(w[ix(t*3)]); up[top(w[ix(t*3+1)])] = a; up[top(w[ix(t*3+2)])] = top(a); }
+  const part = new Map(), p = [V(), V(), V()], q = [0, 1, 2].map(()=>new THREE.Vector2()), du = V(), c = V(), dv = V();
+  for(let t=0;t<nt;t++){ for(let j=0;j<3;j++){ p[j].fromBufferAttribute(P, ix(t*3+j)); q[j].fromBufferAttribute(T, ix(t*3+j)); } c.copy(p[0]).add(p[1]).add(p[2]).divideScalar(3);
+    p[1].sub(p[0]); p[2].sub(p[0]); q[1].sub(q[0]); q[2].sub(q[0]); const d = q[1].x*q[2].y - q[1].y*q[2].x; if(Math.abs(d) < 1e-9) continue;
+    du.copy(p[1]).multiplyScalar(q[2].y/d).addScaledVector(p[2], -q[1].y/d); dv.copy(p[2]).multiplyScalar(q[1].x/d).addScaledVector(p[1], -q[2].x/d);
+    const r = top(w[ix(t*3)]), S = part.get(r) || part.set(r, {ax:V(), L:[], lo:1e9, hi:-1e9, u0:1e9, u1:-1e9}).get(r), A = p[1].cross(p[2]).length(); S.ax.addScaledVector(dv.normalize(), A); S.L.push([c.clone(), Math.log(du.length() + 1e-6), A]); }
+  for(const S of part.values()) S.ax.normalize();
+  for(let i=0;i<n;i++){ const S = part.get(top(w[i])); if(!S) continue; const a = c.fromBufferAttribute(P, i).dot(S.ax), u = T.getX(i); S.lo = Math.min(S.lo, a); S.hi = Math.max(S.hi, a); S.u0 = Math.min(S.u0, u); S.u1 = Math.max(S.u1, u); }
+  for(const S of part.values()){ const g = (S.hi - S.lo)*.14 + 1e-6; for(const e of S.L) e[0] = e[0].dot(S.ax); S.mid = S.L.map(e=>e[1]).sort((a, b)=>a - b)[S.L.length >> 1]; S.mu = a=>{ let m = 0, k = 1e-9; for(const [b, l, A] of S.L){ const e = A*Math.exp(-(a - b)*(a - b)/(2*g*g)); m += l*e; k += e; } return Math.exp(S.mid + (m/k - S.mid)*.34); }; }
+  for(let i=0;i<n;i++){ const S = part.get(top(w[i])); if(!S) continue; const a = c.fromBufferAttribute(P, i).dot(S.ax); out[i*2] = (T.getX(i) - (S.u0 + S.u1)/2)*S.mu(a); out[i*2+1] = a; }
+  geo.setAttribute('aBk', new THREE.BufferAttribute(out, 2)); return geo;
+}
 function barked(mat, up){   /* (up: how high the moss goes, m) */ const f = mat.onBeforeCompile, key = mat.customProgramCacheKey ? mat.customProgramCacheKey() : 'mat'; mat.onBeforeCompile = sh=>{ if(f) f(sh); Object.assign(sh.uniforms, brushU());
-      sh.vertexShader = 'varying vec4 vBk; varying vec3 vBn;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  { float is = length(modelMatrix[0].xyz), id = modelMatrix[3].x*.013;\n  #ifdef USE_INSTANCING\n    is *= length(instanceMatrix[0].xyz); id = instanceMatrix[3].x*.37 + instanceMatrix[3].z*.21;\n  #endif\n    vBk = vec4(transformed*is, id); vBn = normal; }');
-      sh.fragmentShader = 'uniform sampler2D uGrassT, uBrushN; varying vec4 vBk; varying vec3 vBn;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-  { vec3 bn = normalize(vBn); vec2 sp = abs(bn.x) > abs(bn.z) ? vBk.zy : vBk.xy; sp.x += vBk.w*3.7; vec4 g = texture2D(uGrassT, sp/vec2(2.3, 6.4)), h = texture2D(uGrassT, sp/vec2(.9, 3.1) + .4), n = texture2D(uBrushN, sp/vec2(1.5, 13.)), m = texture2D(uBrushN, sp/5.2 + .3);
+      sh.vertexShader = 'attribute vec2 aBk; varying vec4 vBk; varying vec3 vBn; varying vec2 vBu;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  { float is = length(modelMatrix[0].xyz), id = modelMatrix[3].x*.013;\n  #ifdef USE_INSTANCING\n    is *= length(instanceMatrix[0].xyz); id = instanceMatrix[3].x*.37 + instanceMatrix[3].z*.21;\n  #endif\n    vBk = vec4(transformed*is, id); vBn = normal; vBu = aBk*is; }');
+      sh.fragmentShader = 'uniform sampler2D uGrassT, uBrushN; varying vec4 vBk; varying vec3 vBn; varying vec2 vBu;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec3 bn = normalize(vBn); vec2 sp = vBu + vec2(vBk.w*3.7, 0.); vec4 g = texture2D(uGrassT, sp/vec2(2.3, 6.4)), h = texture2D(uGrassT, sp/vec2(.9, 3.1) + .4), n = texture2D(uBrushN, sp/vec2(1.5, 13.)), m = texture2D(uBrushN, sp/5.2 + .3);
     float fur = smoothstep(.56, .70, n.g), lt = smoothstep(.50, .62, 1. - n.g)*smoothstep(.44, .60, m.g); diffuseColor.rgb *= (1. + .62*(g.r - .5))*(1. + .30*(h.g - .5))*(1. - .40*fur)*mix(vec3(.88, .95, 1.10), vec3(1.14, 1.03, .88), smoothstep(.36, .64, m.r)); diffuseColor.rgb += diffuseColor.rgb*vec3(.62, .56, .46)*lt;
     float ms = smoothstep(.10, .34, 1. - vBk.y/${up.toFixed(1)} + (m.g - .5)*1.7 + .22*bn.y + .16*bn.x); diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(.050, .092, .022), vec3(.17, .24, .055), g.r*.6 + m.b*.4), ms*.82); }`); };
     mat.customProgramCacheKey = ()=>key + '-bark' + up; return mat; }
@@ -1530,9 +1548,9 @@ function makeLeafage(root, o = {}){
   mat.onBeforeCompile = sh=>{ Object.assign(sh.uniforms, U);
     sh.vertexShader = (still ? 'attribute vec3 aP, aQ; attribute vec4 aK; attribute float aFar; attribute mat4 aM; vec3 aPos, aNrm; vec4 aSz;' : 'attribute vec3 aPos, aNrm; attribute vec4 aSz;') + ' uniform float uLfT; uniform vec4 uLfB[8]; varying vec3 vLf; varying float vLfN;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', (still ? `float lS = length(aM[0].xyz); aPos = (aM*vec4(aP, 1.)).xyz; aNrm = mat3(aM)*aQ/lS; aSz = vec4(aK.z*lS, aK.x, aK.w, aK.z*lS*aFar); vColor *= aK.y;\n` : '') + 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
   vec3 toC = cameraPosition - aPos, lR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), lU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); float dc = length(toC), pic = floor(aSz.z), ph = aSz.y*43., nest = 0.;
-  float ls = aSz.x*smoothstep(aSz.w, aSz.w*.7, dc)*smoothstep(1.4, 3.6, dc); if(dc < 75.){ for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*smoothstep(lr, lr*.36, length(aPos - b.xyz)); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
+  float ls = aSz.x*smoothstep(aSz.w, aSz.w*.7, dc)*smoothstep(1.4, 3.6, dc); if(dc < 75.){ for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*min(b.w, 1.)*smoothstep(lr, lr*.36, length(aPos - b.xyz))*(1. - smoothstep(-.1, .3, dot(b.xyz - aPos, aNrm))); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
   { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), si = clamp(b.w - 1., 0., 1.), rr = .10 + .22*si + aSz.x*.56; bool low = fract(aSz.z) > .25; if(low) ls = aSz.x*nest*smoothstep(1.4, 3.6, dc);
-    if(t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = si*max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut); } } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
+    if(t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = mix(max(-dot(o, lU) - .12, 0.)*2.2, max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, si), cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut*min(b.w, 1.)); } } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
     /* (the small ones round a sitting bird: see tufts) */   /* (none of them between the view and the leader: sitting on a crown it was lost behind them) */
   /* (the way a spray grows is its own and stays: out of the pad, leaning to one side. it turned with the view before, and going close by a tree one in twenty spun round faster than 90 degrees a second) */
   vec3 t1 = normalize(cross(aNrm, abs(aNrm.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), ax = aNrm*.84 + (t1*cos(ph*3.1) + cross(aNrm, t1)*sin(ph*3.1))*.54; vec2 od = vec2(dot(ax, lR), dot(ax, lU)); float ol = length(od); od /= max(ol, .02); float sw = (sin(uLfT*1.3 + ph + aPos.x*.12) + .5*sin(uLfT*2.9 + ph*1.7))*.05; od = vec2(od.x - od.y*sw, od.y + od.x*sw);
@@ -1545,6 +1563,11 @@ function makeLeafage(root, o = {}){
     float L = t.r; diffuseColor.rgb *= vLf.z > .5 ? mix(vec3(.62, .40, .47), vec3(1.12), smoothstep(.05, .66, L)) : mix(vec3(.36, .46, .52), vec3(1.46, 1.34, .92), L)*mix(vec3(.66, .74, .84), vec3(1.06, 1.05, 1.), smoothstep(-.7, .6, vLfN)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb*uLfG*.8*vLf.z;'); };
   mat.customProgramCacheKey = ()=>still ? 'leaf-spray' : 'leaf-tufts'; mat.alphaToCoverage = true; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; return mat; };
+  /* (2027/01/02, user: walking on a tree, the leaves sprouted and sank all round. room was made for the bird wherever it stood. now it stands on the leaves, LEAF_SEAT of a spray's size up off the pad (the day's groundAt),
+     and they stay as they are: o.onLeaf(where) says so, and w goes to 0 for it. room is made only for one in among them: on a branch, in a bush, flying through) */
+  const on = new WeakMap(), onTop = (q, who, sit, dt)=>{ let k = on.get(who); if(!k) on.set(who, k = {at:new THREE.Vector3(0, -1e9, 0), is:false, v:0});
+    if(!sit || !o.onLeaf) k.is = false, k.at.y = -1e9; else if(k.at.distanceToSquared(q) > .0025){ k.at.copy(q); k.is = o.onLeaf(q); }
+    k.v += ((k.is ? 1 : 0) - k.v)*Math.min(1, dt*8); return k; };
   const mat = leafMat(false), still = leafMat(true), mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; root.add(mesh);
   let list = [], tuftKey = '', groups = []; const sitters = [], tv = new THREE.Vector3();
   /* (2027/01/01, user: the crown went bald where a bird sat. the big sprays make way for it, and small ones, smaller the nearer its feet, come up in their place: a nest it sits in. laid once as it sits down, on the crown's own faces) */
@@ -1574,7 +1597,7 @@ function makeLeafage(root, o = {}){
   return {mats:[still, mat], get count(){ return groups.reduce((a, q)=>a + (q.me.visible ? q.im.count*q.im.geometry.index.count/6 : 0), 0); },
     set(L){ list = L; tuftKey = ''; for(const q of groups){ if(o.cull) o.cull.drop(q.im); root.remove(q.me); q.im.geometry.dispose(); } groups = []; const by = new Map(); for(const t of L){ if(!t.P.length) continue; const K = t.baked ? t.col.getHex() : t.pic ? t.P.geo : t.P;      /* (a kind in leaf, and the same in blossom) */ if(!by.has(K)) by.set(K, []); by.get(K).push(t); } for(const q of by.values()) lay(q); },
     update(dt, cam){ U.uLfT.value += dt; for(const q of groups) if(q.ball) q.me.visible = cam.position.distanceTo(q.ball.center) < q.ball.radius + q.far;
-      let n = 0; sitters.length = 0; const B = U.uLfB.value, put = (q, w, sit)=>{ if(sit && q !== perchAt && q.distanceToSquared(cam.position) < 1600) sitters.push(q); if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); put(grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16 ? perchAt : bird.position, 1 + sits, grounded); for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) { const on = m.state === 'perched' || m.state === 'ground' ? 1 : 0; m.leafSit = (m.leafSit ?? on) + (on - (m.leafSit ?? on))*Math.min(1, dt*4); put(m.g.position, 1 + m.leafSit, on); } } for(;n<8;n++) B[n].w = 0;
+      let n = 0; sitters.length = 0; const B = U.uLfB.value, put = (q, w, sit)=>{ if(sit && q !== perchAt && q.distanceToSquared(cam.position) < 1600) sitters.push(q); if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); { const nest = grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16, top = onTop(bird.position, bird, grounded && !nest, dt); put(nest ? perchAt : bird.position, (1 + sits)*(1 - top.v), grounded && !top.is); } for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) { const on = m.state === 'perched' || m.state === 'ground' ? 1 : 0; m.leafSit = (m.leafSit ?? on) + (on - (m.leafSit ?? on))*Math.min(1, dt*4); const top = onTop(m.g.position, m, on, dt); put(m.g.position, (1 + m.leafSit)*(1 - top.v), on && !top.is); } } for(;n<8;n++) B[n].w = 0;
       if(grounded || !sitters.length || sits < .05){ const key = sitters.map(q=>Math.round(q.x*4) + ',' + Math.round(q.y*4) + ',' + Math.round(q.z*4)).join(';'); if(key && key !== tuftKey){ tuftKey = key; tufts(); } } mesh.visible = false; for(const b of B) if(b.w > 1.01 && g.instanceCount) mesh.visible = true; }};
 }
 
@@ -2758,7 +2781,7 @@ const seaStage = (()=>{
   }
   // (2027/01/01) their leaves near by: looked over again whenever a tree comes or goes (leavesOld)
   let leafage = null, leavesOld = true;
-  function isleLeaves(){ leavesOld = false; if(!LEAF_SPRAY) return; if(!leafage) leafage = makeLeafage(root); const balls = isleTrees.flatMap(t=>t.sph);
+  function isleLeaves(){ leavesOld = false; if(!LEAF_SPRAY) return; if(!leafage) leafage = makeLeafage(root, {onLeaf:q=>{ const ny = lastNY, y = groundAt(q.x, q.z, q.y + 1), l = lastLeaf; lastNY = ny; return l && y !== null && Math.abs(q.y - y) < .5; }}); const balls = isleTrees.flatMap(t=>t.sph);
     leafage.set(leafClumps.filter(c=>tree === null || tree.visible || !tree.getObjectById(c.mesh.id)).map(({mesh, box})=>{ mesh.updateWorldMatrix(true, false); let g = mesh.geometry.clone(); if(g.index) g = g.toNonIndexed(); if(!g.attributes.normal) g.computeVertexNormals(); g.applyMatrix4(mesh.matrixWorld); const c = box.getCenter(new THREE.Vector3());
       return {M:new THREE.Matrix4(), s:1, C:[c.x, c.y, c.z], R:box.getSize(new THREE.Vector3()).length()*.5, P:leafPlaces(g, balls, 2.1, 600), col:mesh.material.color.clone().multiply(new THREE.Color(...TREE_MEAN.leaf)), pic:0, size:1.35, far:2.4, baked:true}; })); }
   const eachIsleTree = (x, z, fn)=>{ for(const t of isleTrees) if(Math.abs(x-t.x) < t.reach && Math.abs(z-t.z) < t.reach) fn(t); };
@@ -2923,7 +2946,7 @@ const seaStage = (()=>{
         if(!c.isMesh) return;
         const nm = (c.material && c.material.name || '') + ' ' + c.name;
         const leaf = /leaf|leaves|ha_|foliage/i.test(nm);
-        if(!leaf) c.geometry = softNormals(c.geometry);
+        if(!leaf) c.geometry = barkRun(softNormals(c.geometry));
         c.material = withShadow(new THREE.MeshLambertMaterial({color:leaf ? 0x8fab86 : 0x9a8068, side:leaf ? THREE.DoubleSide : THREE.FrontSide})); if(!leaf) barked(c.material, 1.2);
         c.material.userData.base = c.material.color.getHex();
         if(leaf && LEAF_SPRAY) padded(c.material, [.50, .58, .60], [1.62, 1.48, 1.14], [.80, .86, .86]); (leaf ? isleMats.leaf : isleMats.trunk).push(c.material);
@@ -2938,7 +2961,7 @@ const seaStage = (()=>{
       // perched in it never ends up inside the leaves
       isleTrees.length = 0; leafClumps.length = 0; leavesOld = true;
       tree.updateMatrixWorld(true);
-      tree.traverse(c=>{ if(c.isMesh && isleMats.leaf.includes(c.material)) leafClumps.push({mesh:c, box:new THREE.Box3().setFromObject(c).expandByScalar(.2)}); });
+      tree.traverse(c=>{ if(c.isMesh && isleMats.leaf.includes(c.material)) c.userData.leafy = LEAF_SPRAY, leafClumps.push({mesh:c, box:new THREE.Box3().setFromObject(c).expandByScalar(.2)}); });
       const sh = treeShapeFrom(lib.tree[lib.tree.length-1]);
       if(sh){
         tree.updateMatrixWorld(true);
@@ -2968,18 +2991,19 @@ const seaStage = (()=>{
   }
   // fromY: only surfaces at or below that height count, so the ground under
   // the tree is still ground and not the top of the leaves
-  const _gn = new THREE.Vector3(); let lastNY = 1;   // how upright the last ground hit was (1 = flat)
+  const _gn = new THREE.Vector3(); let lastNY = 1, lastLeaf = false;   // how upright the last ground hit was (1 = flat); was it the leaves
   function groundAt(x,z,fromY){
-    const near = landables.filter(m=>Math.hypot(x-m.userData.cx, z-m.userData.cz) < m.userData.rad);
+    const near = landables.filter(m=>Math.hypot(x-m.userData.cx, z-m.userData.cz) < m.userData.rad); lastLeaf = false;
     if(!near.length) return null;
     rayO.set(x, 400, z);
     ray.set(rayO, DOWN);
     // rock and island are solid from the top down (so the side of a rock is
     // a wall, not a ledge). only the tree is skipped when it's overhead.
     for(const hit of ray.intersectObjects(near, false)){
-      if(hit.object.userData.overhang && fromY !== undefined && hit.point.y > fromY + 1.2) continue;
-      if(hit.face){ _gn.copy(hit.face.normal).transformDirection(hit.object.matrixWorld); lastNY = Math.abs(_gn.y); } else lastNY = 1;
-      return hit.point.y;
+      const y = hit.point.y + (hit.object.userData.leafy ? LEAF_SEAT*1.35 : 0);      // (on the leaves, not on the pad under them)
+      if(hit.object.userData.overhang && fromY !== undefined && y > fromY + 1.2) continue;
+      if(hit.face){ _gn.copy(hit.face.normal).transformDirection(hit.object.matrixWorld); lastNY = Math.abs(_gn.y); } else lastNY = 1; lastLeaf = !!hit.object.userData.leafy;
+      return y;
     }
     lastNY = 1;
     return null;
@@ -3022,7 +3046,7 @@ const seaStage = (()=>{
     t.traverse(c=>{
       if(!c.isMesh) return;
       const leaf = treePart(c) === 'leaf';
-      if(!leaf) c.geometry = softNormals(c.geometry);
+      if(!leaf) c.geometry = barkRun(softNormals(c.geometry));
       c.material = withShadow(new THREE.MeshLambertMaterial({color:leaf ? 0x8fab86 : 0x9a8068, side:leaf ? THREE.DoubleSide : THREE.FrontSide})); if(!leaf) barked(c.material, .8);
       c.material.userData.base = c.material.color.getHex();
       /* (leaves dabbed on the crown itself: seen between its sprays it was one plain green) */ if(leaf && LEAF_SPRAY) padded(c.material, [.50, .58, .60], [1.62, 1.48, 1.14], [.80, .86, .86]); (leaf ? isleMats.leaf : isleMats.trunk).push(c.material); mats.push(c.material);
@@ -3039,7 +3063,7 @@ const seaStage = (()=>{
     if(br && o.face !== undefined){ ends(); t.rotation.y = o.face - Math.atan2(_pt.x - _pb.x, _pt.z - _pb.z); }
     scene.updateMatrixWorld(true);
     t.traverse(c=>{ if(!c.isMesh) return; c.userData.overhang = true; parts.push(c);
-      if(treePart(c) === 'leaf'){ const L = {mesh:c, box:new THREE.Box3().setFromObject(c).expandByScalar(.2)}; clumps.push(L); leafClumps.push(L); } });
+      if(treePart(c) === 'leaf'){ const L = {mesh:c, box:new THREE.Box3().setFromObject(c).expandByScalar(.2)}; c.userData.leafy = LEAF_SPRAY; clumps.push(L); leafClumps.push(L); } });
     landables.push(...parts); refreshLandables(); leavesOld = true;
     // its crown for the camera, as the island's tree
     const sh = treeShapeFrom(src), crown = sh ? (()=>{ const k = t.scale.x, c = new THREE.Vector3();
@@ -5071,6 +5095,11 @@ function makeMountainStage(key = 'mountain'){
     }
     const t = new THREE.DataTexture(px, W, Hh); t.magFilter = t.minFilter = THREE.LinearFilter; t.colorSpace = THREE.SRGBColorSpace; t.needsUpdate = true;
     const m = new THREE.Mesh(new THREE.PlaneGeometry(26, 320), new THREE.MeshBasicMaterial({map:t, transparent:true, opacity:.5, depthWrite:false, fog:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide}));
+    /* (from near by it stands on the tree, not through it: one flat sheet, it was cut off along a straight line over the leaves where the two met. 2027/01/02. from 90 m off and more, as it was) */
+    m.userData.top = {value:-1e9}; m.material.onBeforeCompile = sh=>{ sh.uniforms.uTop = m.userData.top;
+      sh.vertexShader = 'uniform float uTop; varying float vRise;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  { vec3 w = (modelMatrix*vec4(transformed, 1.)).xyz; vRise = w.y - uTop; }');
+      sh.fragmentShader = 'uniform float uNear; varying float vRise;\n' + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n  diffuseColor.a *= mix(1., smoothstep(1., 22., vRise), uNear);'); sh.uniforms.uNear = m.userData.near; };
+    m.userData.near = {value:0}; m.material.customProgramCacheKey = ()=>'goal-beam';
     m.position.set(GOAL.x, GOAL.y + 150, GOAL.z); m.visible = S.goalBeam !== false; root.add(m); return m;
   })();
 
@@ -5452,7 +5481,7 @@ function makeMountainStage(key = 'mountain'){
       for(const [cx,cy,cz,r,ry] of t.sph){
         const d2 = (x-cx)*(x-cx) + (z-cz)*(z-cz); if(d2 >= r*r) continue;
         const y = cy + ry*Math.sqrt(1 - d2/(r*r));
-        if(best === null || y > best){ best = y; treeN.set((x-cx)/(r*r), (y-cy)/(ry*ry), (z-cz)/(r*r)).normalize(); }   // the squashed ball's slope
+        if(best === null || y + (t.up || 0) > best){ best = y + (t.up || 0); treeN.set((x-cx)/(r*r), (y-cy)/(ry*ry), (z-cz)/(r*r)).normalize(); }   // the squashed ball's slope
       }
     });
     return best;
@@ -5529,7 +5558,7 @@ function makeMountainStage(key = 'mountain'){
       ({leaf, fruit, wood})[treePart(c)].push(g);
     });
     const bb = new THREE.Box3().setFromObject(o), mg = a=>a.length ? mergeGeometries(a) : null;
-    return {wood:mg(wood), leaf:mg(leaf), fruit:mg(fruit), bb};
+    return {wood:barkRun(mg(wood)), leaf:mg(leaf), fruit:mg(fruit), bb};
   }
   let leafage = null, treeLeaves = [], bushLeaves = [];   // the leaves on the trees and bushes near by (makeLeafage)
   function buildTrees(){
@@ -5563,9 +5592,9 @@ function makeMountainStage(key = 'mountain'){
       root.add(im); treeMeshes.push(im); cull.add(im);
     }
     treeShade();
-    if(LEAF_SPRAY){ if(!leafage){ leafage = makeLeafage(root, {glow:landGlowU, cull}); for(const m of leafage.mats) withPools(m, poolU); }
+    if(LEAF_SPRAY){ if(!leafage){ leafage = makeLeafage(root, {glow:landGlowU, cull, onLeaf:q=>{ const y = treeTopAt(q.x, q.z); return y !== null && Math.abs(q.y - y) < .5; }}); for(const m of leafage.mats) withPools(m, poolU); }
       const places = new Map(), PL = (K, per, most)=>places.get(K) || places.set(K, leafPlaces(K.parts.leaf, K.shape.spheres, per, most, K.parts.fruit && Array.from({length:Math.ceil(K.parts.fruit.attributes.position.count/9)}, (_, i)=>new THREE.Vector3().fromBufferAttribute(K.parts.fruit.attributes.position, i*9)))).get(K), M3 = new THREE.Color(...TREE_MEAN.leaf), L = [];
-      trees.forEach((t, i)=>{ const K = kindOf(t); if(!K.parts || !K.parts.leaf) return; const v = hsh(i, 3), col = new THREE.Color();   // (each its crown's own colour: as set above, times the leaf picture's average)
+      trees.forEach((t, i)=>{ const K = kindOf(t); if(!K.parts || !K.parts.leaf) return; t.up = LEAF_SEAT*(t.big ? 3 : 1.65)*t.s; const v = hsh(i, 3), col = new THREE.Color();   // (each its crown's own colour: as set above, times the leaf picture's average)
         if(t.big) col.setHex(GOAL_LEAF); else if(t.bloom) col.setHex(S.bloom.cols[Math.floor(hsh(i, 9)*S.bloom.cols.length)]).multiplyScalar(.96 + .1*v); else tintVaried(S.leaf || 0x67875f, (v-.5)*.06, (hsh(i,5)-.5)*.1, col).multiply(M3);
         const ys = K.shape.spheres.map(b=>b[1]);
         L.push({M:new THREE.Matrix4().compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(Y, t.a), sc.setScalar(t.s)), s:t.s, C:[t.x, t.y + (Math.min(...ys) + Math.max(...ys))*.5*t.s, t.z], R:K.reach*t.s, P:t.big ? PL(K, .9, 1500) : PL(K, 1.6, 560), col, pic:t.bloom ? 2 : 0, size:t.big ? 2.3 : 1.65, far:t.big ? 1.8 : 1}); });
@@ -7728,6 +7757,7 @@ function makeMountainStage(key = 'mountain'){
       sky.position.copy(cam.position);
       beam.rotation.y = Math.atan2(cam.position.x - GOAL.x, cam.position.z - GOAL.z);   // always face the camera
       beam.material.opacity = .35 + .15*Math.sin(clock.elapsedTime*1.1);
+      if(beam.visible){ beam.userData.top.value = treeTopAt(GOAL.x, GOAL.z) ?? -1e9; beam.userData.near.value = 1 - THREE.MathUtils.smoothstep(Math.hypot(cam.position.x - GOAL.x, cam.position.z - GOAL.z), 35, 90); }
       hills.position.set(cam.position.x, 0, cam.position.z);
       if(storm) storm.update(dt, cam, focus); if(beachU) beachU.uBch.value.x += dt;
       if(star) star.update(dt, cam, focus);
