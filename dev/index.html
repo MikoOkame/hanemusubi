@@ -880,6 +880,7 @@ try{ var z = JSON.parse(localStorage.getItem('hanemusubi.dev.v1') || 'null');
     <div class="row"><span>他の日へ<small>日を選び直す・図鑑を見る</small></span><button id="sRestart" class="go">移動する</button></div>
     <div id="sRestartAsk" class="ask"><span><i>今日の群れがほどける。</i><i>他の日へ移動する？</i></span><span><button id="sRestartNo" class="no">やめる</button><button id="sRestartYes" class="go">移動する</button></span></div>
     <div class="row" id="sDevNoteRow" style="display:none"><span>（dev）音符の色<i class="e"></i><small id="sDevNoteV">今は桃</small></span><button id="sDevNote" class="go">青にする</button></div>
+    <div class="row" id="sDevBoxRow" style="display:none"><span>（dev）直前 30 秒の音<small>変な音がしたら、すぐコピーして送る</small></span><button id="sDevBox" class="go">コピー</button></div>
     <div class="row" id="sDevTuneRow" style="display:none"><span>（dev）花畑の色の調整<small>花と草の色をその場で変える</small></span><button id="sDevTune" class="go">開く</button></div>
     <div class="row" id="sDevGrandRow" style="display:none"><span>（dev）最後の演出<small>花の園で、羽がそろっていなくても見る</small></span><button id="sDevGrand" class="go">見る</button></div>
     </div></div>
@@ -1547,28 +1548,33 @@ function makeLeafage(root, o = {}){
   const TUFTS = 2600, MAX = TUFTS, base = new THREE.PlaneGeometry(1, 1).translate(0, .20, 0), g = new THREE.InstancedBufferGeometry(); g.index = base.index; for(const k of ['position', 'normal', 'uv']) g.setAttribute(k, base.attributes[k]);
   const at = (name, w)=>{ const A = new THREE.InstancedBufferAttribute(new Float32Array(MAX*w), w); A.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, A); return A; }, aPos = at('aPos', 3), aNrm = at('aNrm', 3), aCol = at('color', 3), aSz = at('aSz', 4); g.instanceCount = 0;
   let sits = 0;   // (the leader sitting, 0…1)
-  const U = {uLeafT:{value:leafAtlas()}, uLfT:{value:0}, uLfB:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLfG:o.glow || {value:0}};
+  const U = {uLeafT:{value:leafAtlas()}, uLfT:{value:0}, uLfB:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLfS:{value:new THREE.Vector4()}, uLfG:o.glow || {value:0}};
   const leafMat = still=>{ const mat = new THREE.MeshLambertMaterial({color:0xffffff, vertexColors:true});
   mat.onBeforeCompile = sh=>{ Object.assign(sh.uniforms, U);
-    sh.vertexShader = (still ? 'attribute vec3 aP, aQ; attribute vec4 aK; attribute float aFar; attribute mat4 aM; vec3 aPos, aNrm; vec4 aSz;' : 'attribute vec3 aPos, aNrm; attribute vec4 aSz;') + ' uniform float uLfT; uniform vec4 uLfB[8]; varying vec3 vLf; varying float vLfN;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', (still ? `float lS = length(aM[0].xyz); aPos = (aM*vec4(aP, 1.)).xyz; aNrm = mat3(aM)*aQ/lS; aSz = vec4(aK.z*lS, aK.x, aK.w, aK.z*lS*aFar); vColor *= aK.y;\n` : '') + 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
+    sh.vertexShader = (still ? 'attribute vec3 aP, aQ; attribute vec4 aK; attribute float aFar; attribute mat4 aM; vec3 aPos, aNrm; vec4 aSz;' : 'attribute vec3 aPos, aNrm; attribute vec4 aSz;') + ' uniform float uLfT; uniform vec4 uLfB[8], uLfS; varying vec3 vLf; varying vec4 vLfO; varying float vLfN, vLfC;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', (still ? `float lS = length(aM[0].xyz); aPos = (aM*vec4(aP, 1.)).xyz; aNrm = mat3(aM)*aQ/lS; aSz = vec4(aK.z*lS, aK.x, aK.w, aK.z*lS*aFar); vColor *= aK.y;\n` : '') + 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
   vec3 toC = cameraPosition - aPos, lR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), lU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); float dc = length(toC), pic = floor(aSz.z), ph = aSz.y*43., nest = 0.;
-  float ls = aSz.x*smoothstep(aSz.w, aSz.w*.7, dc)*smoothstep(1.4, 3.6, dc); if(dc < 75.){ for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*min(b.w, 1.)*smoothstep(lr, lr*.36, length(aPos - b.xyz))*(1. - smoothstep(-.1, .3, dot(b.xyz - aPos, aNrm))); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
-  { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), si = clamp(b.w - 1., 0., 1.), rr = .10 + .22*si + aSz.x*.56; bool low = fract(aSz.z) > .25; if(low) ls = aSz.x*nest*smoothstep(1.4, 3.6, dc);
-    if(t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = mix(max(-dot(o, lU) - .12, 0.)*2.2, max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, si), cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut*min(b.w, 1.)); } } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
+  /* (2027/01/02, user: with the bird in a bush and the view turned round it, the sprays sprouted and sank. their size never hangs on where the camera is, but for the prologue's branch: right before the eye they are seen through (vLfC), not shrunk) */
+  vLfC = smoothstep(1.3, 3.2, dc); float ls = aSz.x*smoothstep(aSz.w, aSz.w*.7, dc); if(dc < 75.){ for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*min(b.w, 1.)*smoothstep(lr, lr*.36, length(aPos - b.xyz))*(1. - smoothstep(-.1, .3, dot(b.xyz - aPos, aNrm))); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
+  { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), si = clamp(b.w - 1., 0., 1.), rr = .10 + .22*si + aSz.x*.56; bool low = fract(aSz.z) > .25; if(low) ls = aSz.x*nest;
+    if(b.w > .01 && t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = mix(max(-dot(o, lU) - .12, 0.)*2.2, max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, si), cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut*min(b.w, 1.)); } } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
     /* (the small ones round a sitting bird: see tufts) */   /* (none of them between the view and the leader: sitting on a crown it was lost behind them) */
   /* (the way a spray grows is its own and stays: out of the pad, leaning to one side. it turned with the view before, and going close by a tree one in twenty spun round faster than 90 degrees a second) */
   vec3 t1 = normalize(cross(aNrm, abs(aNrm.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), ax = aNrm*.84 + (t1*cos(ph*3.1) + cross(aNrm, t1)*sin(ph*3.1))*.54; vec2 od = vec2(dot(ax, lR), dot(ax, lU)); float ol = length(od); od /= max(ol, .02); float sw = (sin(uLfT*1.3 + ph + aPos.x*.12) + .5*sin(uLfT*2.9 + ph*1.7))*.05; od = vec2(od.x - od.y*sw, od.y + od.x*sw);
   vec2 lq = position.x*vec2(od.y, -od.x) + position.y*(.58 + .50*ol)*od; vec3 transformed = aPos + (lR*lq.x + lU*lq.y)*ls + aNrm*ls*.05;
   /* (how far off each part of it is: on a plane of its own that stands still in the world, through its axis, not on the one that faces the camera. facing it, a spray was all at one distance,
      and came in front of its neighbour whole, at once, whenever the view had turned a hair: leaves flickered all over a wood flown through. 2027/01/02, user. moved along the line of sight: it looks the same) */
-  { vec3 pm = normalize(aNrm - ax*dot(aNrm, ax)/dot(ax, ax)), ry = normalize(transformed - cameraPosition); float pd = dot(ry, pm); transformed += ry*(clamp(dot(aPos - transformed, pm)*pd/(pd*pd + .05), -1.1*ls, 1.1*ls) - ls*.30); } vLf = vec3((pic + (fract(ph*7.3) < .5 ? uv.x : 1. - uv.x))*.25, uv.y, step(1.5, pic)); vLfN = aNrm.y;`);
-    sh.fragmentShader = 'uniform sampler2D uLeafT; uniform float uLfG; varying vec3 vLf; varying float vLfN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-  { vec4 t = texture2D(uLeafT, vLf.xy); float a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.); if(a < .06) discard; diffuseColor.a = a;
+  { vec3 pm = normalize(aNrm - ax*dot(aNrm, ax)/dot(ax, ax)), ry = normalize(transformed - cameraPosition); float pd = dot(ry, pm); transformed += ry*(clamp(dot(aPos - transformed, pm)*pd/(pd*pd + .05), -1.1*ls, 1.1*ls) - ls*.30); }
+  { vec3 e = normalize(uLfS.xyz - cameraPosition), q = transformed - cameraPosition; float t = dot(q, e); vLfO = vec4(q - e*t, t); } vLf = vec3((pic + (fract(ph*7.3) < .5 ? uv.x : 1. - uv.x))*.25, uv.y, step(1.5, pic)); vLfN = aNrm.y;`);
+    sh.fragmentShader = 'uniform sampler2D uLeafT; uniform float uLfG; uniform vec4 uLfS; varying vec3 vLf; varying vec4 vLfO; varying float vLfN, vLfC;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  { vec4 t = texture2D(uLeafT, vLf.xy); float a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.)*vLfC;
+    /* (the leader behind leaves, flying through a crown: seen through them in a soft round about it. the leaves themselves keep their size) */
+    if(uLfS.w > .01){ float L = distance(uLfS.xyz, cameraPosition); a *= 1. - uLfS.w*smoothstep(1.5, .8, length(vLfO.xyz)*L/max(vLfO.w, .05))*smoothstep(L - .05, L - .55, vLfO.w); } if(a < .06) discard; diffuseColor.a = a;
     float L = t.r; diffuseColor.rgb *= vLf.z > .5 ? mix(vec3(.62, .40, .47), vec3(1.12), smoothstep(.05, .66, L)) : mix(vec3(.36, .46, .52), vec3(1.46, 1.34, .92), L)*mix(vec3(.66, .74, .84), vec3(1.06, 1.05, 1.), smoothstep(-.7, .6, vLfN)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb*uLfG*.8*vLf.z;'); };
   mat.customProgramCacheKey = ()=>still ? 'leaf-spray' : 'leaf-tufts'; mat.alphaToCoverage = true; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; return mat; };
   /* (2027/01/02, user: walking on a tree, the leaves sprouted and sank all round. room was made for the bird wherever it stood. now it stands on the leaves, LEAF_SEAT of a spray's size up off the pad (the day's groundAt),
-     and they stay as they are: o.onLeaf(where) says so, and w goes to 0 for it. room is made only for one in among them: on a branch, in a bush, flying through) */
+     and they stay as they are: o.onLeaf(where) says so, and w goes to 0 for it. room is made only for the prologue's birds on their branch, and for a lone bird waiting in a tree or a bush, which does not move.
+     the leader in a bush is behind the bush's own body whatever the sprays do: room made for it there was only leaves coming and going) */
   const on = new WeakMap(), onTop = (q, who, sit, dt)=>{ let k = on.get(who); if(!k) on.set(who, k = {at:new THREE.Vector3(0, -1e9, 0), is:false, v:0});
     if(!sit || !o.onLeaf) k.is = false, k.at.y = -1e9; else if(k.at.distanceToSquared(q) > .0025){ k.at.copy(q); k.is = o.onLeaf(q); }
     k.v += ((k.is ? 1 : 0) - k.v)*Math.min(1, dt*8); return k; };
@@ -1601,7 +1607,10 @@ function makeLeafage(root, o = {}){
   return {mats:[still, mat], get count(){ return groups.reduce((a, q)=>a + (q.me.visible ? q.im.count*q.im.geometry.index.count/6 : 0), 0); },
     set(L){ list = L; tuftKey = ''; for(const q of groups){ if(o.cull) o.cull.drop(q.im); root.remove(q.me); q.im.geometry.dispose(); } groups = []; const by = new Map(); for(const t of L){ if(!t.P.length) continue; const K = t.baked ? t.col.getHex() : t.pic ? t.P.geo : t.P;      /* (a kind in leaf, and the same in blossom) */ if(!by.has(K)) by.set(K, []); by.get(K).push(t); } for(const q of by.values()) lay(q); },
     update(dt, cam){ U.uLfT.value += dt; for(const q of groups) if(q.ball) q.me.visible = cam.position.distanceTo(q.ball.center) < q.ball.radius + q.far;
-      let n = 0; sitters.length = 0; const B = U.uLfB.value, put = (q, w, sit)=>{ if(sit && q !== perchAt && q.distanceToSquared(cam.position) < 1600) sitters.push(q); if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); { const nest = grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16, top = onTop(bird.position, bird, grounded && !nest, dt); put(nest ? perchAt : bird.position, (1 + sits)*(1 - top.v), grounded && !top.is); } for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) { const on = m.state === 'perched' || m.state === 'ground' ? 1 : 0; m.leafSit = (m.leafSit ?? on) + (on - (m.leafSit ?? on))*Math.min(1, dt*4); const top = onTop(m.g.position, m, on, dt); put(m.g.position, (1 + m.leafSit)*(1 - top.v), on && !top.is); } } for(;n<8;n++) B[n].w = 0;
+      let n = 0; sitters.length = 0; const B = U.uLfB.value, put = (q, w, sit)=>{ if(sit && q !== perchAt && q.distanceToSquared(cam.position) < 1600) sitters.push(q); if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); { const pro = Prologue.on, nest = grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16, top = onTop(bird.position, bird, grounded && !nest, dt); put(nest ? perchAt : bird.position, pro ? (1 + sits)*(1 - top.v) : 0, pro && grounded && !top.is);
+        const S = U.uLfS.value, see = pro || grounded && (top.is || stage.inBush && stage.inBush(bird.position)) ? 0 : 1; S.set(bird.position.x, bird.position.y + .35, bird.position.z, S.w + (see - S.w)*Math.min(1, dt*(see ? 2.5 : 6))); }
+      for(const m of mates){ if(n > 7) break; if(!m.g) continue; const on = m.g.visible && m.state === 'perched' ? 1 : 0; if(!on && !m.leafSit) continue; if(on) m.leafAt = (m.leafAt || new THREE.Vector3()).copy(m.g.position); m.leafSit = (m.leafSit ?? on) + (on - (m.leafSit ?? on))*Math.min(1, dt*(on ? 4 : .9)); if(m.leafSit < .01) m.leafSit = 0;   // (where it waited the leaves close again slowly once it has gone)
+        const top = onTop(m.leafAt, m, 1, dt); put(m.leafAt, 2*m.leafSit*(1 - top.v), !top.is && m.leafSit > 0); } for(;n<8;n++) B[n].w = 0;
       if(grounded || !sitters.length || sits < .05){ const key = sitters.map(q=>Math.round(q.x*4) + ',' + Math.round(q.y*4) + ',' + Math.round(q.z*4)).join(';'); if(key && key !== tuftKey){ tuftKey = key; tufts(); } } mesh.visible = false; for(const b of B) if(b.w > 1.01 && g.instanceCount) mesh.visible = true; }};
 }
 
@@ -3327,22 +3336,22 @@ function clumpMat(o){   // (o.leaf: the leaves' dark and light, where the ground
                 uBirds:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLight:{value:new THREE.Vector3(1, 1, 1)}, uPaintLight:paintU.uPaintLight, uPaintTint:paintU.uPaintTint, uFieldGlow:fieldGlow, uLandGlow:o.glow, uCloudSh:cloudSh, ...o.tree,
                 uFogC:{value:new THREE.Vector3()}, uNear:{value:100}, uFar:{value:2000}, ...(o.town || {})},
       vertexShader:(o.town ? 'uniform sampler2D uTownL; uniform vec4 uTownO; uniform float uTownK; varying float vTw;\n' : '') + `attribute vec3 aPos; attribute vec4 aCol; attribute vec2 aSz; uniform float uT, uR, uShow, uFull; uniform vec3 uFocus, uSun, uA[5], uS[5], uD[5], uM[5]; uniform vec2 uGust; uniform vec4 uBirds[8], uLean, uDance; uniform sampler2D uN;
-        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg;
+        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg, vNr;
         ${CLOUD_SH_GLSL('uN')}
         ${TREE_SH_GLSL}
         ${SONG_GLSL}
         void main(){
           vec3 toC = cameraPosition - aPos; float dc = max(length(toC.xz), .01); vec2 d = toC.xz/dc; vec3 right = vec3(d.y, 0., -d.x);
-          float s = aSz.x*(1. - smoothstep(uR*.74, uR*.98, length(aPos.xz - uFocus.xz)))*smoothstep(1.3, 3.2, length(toC));   // shrinking away at the ring's edge, and right before the eye
+          float s = aSz.x*(1. - smoothstep(uR*.74, uR*.98, length(aPos.xz - uFocus.xz))); vNr = smoothstep(.8, 2.4, length(toC));   // shrinking away at the ring's edge. right before the eye they are seen through
           // (11/08, user: they all came at once on the way in: a few from afar and more the nearer, each with its own threshold, growing in)
           s *= smoothstep(aSz.y, aSz.y + .12, uShow*min(1., uFull/dc)*1.12);
           float g = smoothstep(.46, .68, textureLod(uN, (aPos.xz - uGust)/115., 0.).r), ph = aCol.w*40.;                       // a gust going over
-          vec2 sw = right.xz*(sin(uT*1.6 + ph) + .5*sin(uT*2.7 + ph*1.7))*.035*(1. + g + 3.*uLean.w) + uLean.xy*(g*uLean.z + uLean.w*(.34 + .16*sin(uT*7. + ph))); float low = 1.;
-          for(int i=0;i<8;i++){ vec4 b = uBirds[i]; if(b.w > .01){ vec2 q = aPos.xz - b.xz; float l = length(q), k = b.w*(1. - smoothstep(.7, 3.4, l)); low = min(low, 1. - .66*k); sw += q/max(l, .1)*k*.5; } }
+          vec2 sw = right.xz*(sin(uT*1.6 + ph) + .5*sin(uT*2.7 + ph*1.7))*.035*(1. + g + 3.*uLean.w) + uLean.xy*(g*uLean.z + uLean.w*(.34 + .16*sin(uT*7. + ph)));
+          for(int i=0;i<8;i++){ vec4 b = uBirds[i]; if(b.w > .01){ vec2 q = aPos.xz - b.xz; float l = length(q), k = b.w*(1. - smoothstep(.4, 2.2, l)); sw += q/max(l, .3)*k*.16; } }   /* (a bird among them only brushes them aside: they stand as they are, trodden on or not. 2027/01/02, user) */
           vec2 sa; vSg = min(songAt(aPos.xz, sa), 1.4); sw += sa*.46; s *= 1. + .16*vSg;   /* (a song's ring going by: they lean from it, and stand up a little) */
           if(uDance.w > .01){ vec2 q = aPos.xz - uDance.xy, c = cameraPosition.xz - uDance.xy; float along = clamp(dot(q, c)/max(dot(c, c), .01), 0., 1.), r = uDance.z*(1. - .3*along); s *= 1. - uDance.w*(.74 - .30*along)*(1. - smoothstep(r, r + 1.7, length(q - c*along))); }
           float tl = clamp(toC.y/dc, 0., 1.3)*.5; vec3 up = normalize(vec3(-d.x*tl, 1., -d.y*tl));                               // laid back a little seen from above
-          vec3 p = aPos + right*position.x*s + up*position.y*s*low; p.xz += sw*position.y*position.y*s;
+          vec3 p = aPos + right*position.x*s + up*position.y*s; p.xz += sw*position.y*position.y*s;
           int kd = int(aCol.y + .5); vA = uA[kd]; vS = mix(uS[kd], uM[kd], .7); vDp = uD[kd];
           float x = fract(aCol.w*7.3) < .5 ? uv.x : 1. - uv.x; vUv = (vec2(mod(aCol.x, 4.), 2. - floor(aCol.x*.25)) + vec2(x, uv.y))*vec2(.25, 1./3.);
           vK = vec4(uv.y, aCol.z, g, pow(max(dot(-toC/length(toC), uSun), 0.), 3.)); vSh = cloudShade(aPos.xz); vTs = treeShade(aPos.xz, textureLod(uN, aPos.xz/11., 0.));
@@ -3351,9 +3360,9 @@ function clumpMat(o){   // (o.leaf: the leaves' dark and light, where the ground
         }`,
       // the paint: as paintCore lays it on the land (the pigment thin in the light, thick in the shade, on the paper), with the land's own glow, so clump and ground are of one piece at any hour
       fragmentShader:(o.town ? 'varying float vTw;\n' : '') + `uniform sampler2D uMap; uniform vec3 uLight, uPaintLight, uPaintTint, uFogC; uniform float uNear, uFar, uFieldGlow, uLandGlow;
-        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg;
+        varying vec2 vUv; varying vec3 vA, vS, vDp, vSh, vTs; varying vec4 vK; varying float vD, vSg, vNr;
         void main(){
-          vec4 t = texture2D(uMap, vUv); float y = vK.x, a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.)*smoothstep(.0, .17, y); if(a < .06) discard;
+          vec4 t = texture2D(uMap, vUv); float y = vK.x, a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.)*smoothstep(.0, .17, y)*vNr; if(a < .06) discard;
           float L = t.g; L = clamp(L + (vK.y - 1.)*.5 + .05*vK.z, 0., 1.);
           vec3 pt = L < .4 ? mix(vDp, vS, L/.4) : L < .8 ? mix(vS, vA, (L - .4)/.4) : mix(vA, vec3(1.), (L - .8)/.2);
           vec3 lf = mix(vec3(${(o.leaf || [[.10, .20, .07], [.42, .60, .21]]).map(c=>c.map(v=>v.toFixed(3)).join(', ')).join('), vec3(')}), L), ey = mix(vec3(.62, .25, .04), vec3(1., .70, .13), L);
@@ -7403,7 +7412,7 @@ function makeMountainStage(key = 'mountain'){
      drift it stands in (flowerAt), now and then a stray of another, grass among them and more of it where they thin out.
      the flower field: where the land's flower paint says; the mountain: on the goal hill (S.flowers.goalHill, 10/23, user)
      (2027/01/01, made again: a clump to a card (flowerAtlas) in place of a single flower, their light, their paint and the clouds' shadows
-     the land's own, gusts going over them in waves, bending from a bird that comes low and lying down round one that has landed) */
+     the land's own, gusts going over them in waves, stirred a little by a bird among them, never pressed down) */
   const alpineK = S.flowers && S.flowers.alpine ? (x, z)=>{ const mg = pnAt(x/190 + .21, z/190 + .21, 1), mr = pnAt(x/190 + .21, z/190 + .21, 0), fr = pnAt(x/47 + .63, z/47 + .63, 0), fg = pnAt(x/47 + .63, z/47 + .63, 1), A = S.flowers.alpine;
     return [smooth(GOAL_R + A[1], GOAL_R + A[0], Math.hypot(x - GOAL.x, z - GOAL.z) + (mg - .5)*170 + (fr - .5)*80), smooth(.50, .62, mr*.62 + fg*.38)]; } : null;   // ([the goal hill's, the meadows'], 0..1: ALPINE_GLSL's own sums)
   const flowers = S.flowers ? (()=>{
@@ -8324,6 +8333,8 @@ $('sRestart').addEventListener('click', ()=>askDay(true));
 $('sRestartNo').addEventListener('click', ()=>askDay(false));
 $('sRestartYes').addEventListener('click', ()=>{ openSettings(false); toTitle(); });
 
+$('sDevBox').addEventListener('click', ()=>{ const B = $('sDevBox'), say = w=>{ B.textContent = w; setTimeout(()=>{ B.textContent = 'コピー'; }, 1800); };   /* (said on the button: a toast is behind the settings' paper) */
+  try{ navigator.clipboard.writeText(Sound.boxText()).then(()=>say('コピーした'), ()=>say('失敗した')); }catch(e){ say('失敗した'); } });
 let settingsOpen = false, settingsAt = 0;
 function openSettings(on){
   settingsOpen = on; if(on) settingsAt = performance.now();
@@ -8331,7 +8342,7 @@ function openSettings(on){
   if(on) releaseAll();
   // (11/12, user: the dev build only, a way to the ending's event without all the feathers: in the flower field, while flying)
   $('sRescue').parentElement.style.display = finished || finale || $('result').classList.contains('on') ? 'none' : '';   // (the day done: no start to go back to, 12/20)
-  $('sDevNoteRow').style.display = DEV_OPEN ? '' : 'none'; applyNote();
+  $('sDevNoteRow').style.display = $('sDevBoxRow').style.display = DEV_OPEN ? '' : 'none'; applyNote(); Sound.boxHold(on);
   $('sDevGrandRow').style.display = DEV_OPEN && curStage === 'flower' && !finished && !finale ? '' : 'none';
   $('sDevTuneRow').style.display = DEV_OPEN && curStage === 'flower' && FLW_TUNE && document.body.classList.contains('ready') ? '' : 'none';
   askDay(false); if(!on) return;
@@ -9585,7 +9596,7 @@ function harmOf(song){
   return out;
 }
 const Sound = (()=>{
-  let ctx=null, master=null, bgm=null, sfx=null, rev=null, revIn=null, muted=false, t0=0, gen=0, bgmOn=true, revWet=null, faded=false;
+  let ctx=null, master=null, last=null, bgm=null, sfx=null, rev=null, revIn=null, muted=false, t0=0, gen=0, bgmOn=true, revWet=null, faded=false;
   // 10/14: the renewed instruments, mix and reverb from 音綴り (docs/bgm_sound_upgrade.md; the user heard them there and took them).
   // ?oldmix=1 on the URL brings back the old ones, to hear the two side by side
   const OLD_MIX = /[?&]oldmix=1(&|$)/.test(location.search);
@@ -9596,7 +9607,7 @@ const Sound = (()=>{
     if(ctx){ if(ctx.state!=='running') ctx.resume(); return; }
     const C = window.AudioContext||window.webkitAudioContext; if(!C) return;
     ctx = new C();
-    graph();
+    graph(); if(DEV_OPEN) boxInit();
     for(const k in REC_SRC) recPrime(k);         // (her voices drawn into sounds now: a few ms each, ready by the first call)
   }
   // master -> compressor -> out, with the song bus, the voice bus and the reverb send (also built for offline renders)
@@ -9605,13 +9616,13 @@ const Sound = (()=>{
     const comp = ctx.createDynamicsCompressor();
     if(OLD_MIX){
       comp.threshold.value=-12; comp.knee.value=18; comp.ratio.value=6; comp.attack.value=.003; comp.release.value=.25;
-      master.connect(comp); comp.connect(ctx.destination);
+      master.connect(comp); comp.connect(ctx.destination); last = comp;
     } else {
       // a lighter hold: the old one (-12 dB, 1/6) pushed the whole mix down each time the bass or a chord came in.
       // holding less, it makes up ~1.2 dB less on its own; 1.15 puts that back (the chirps go through it too)
       comp.threshold.value=-6; comp.knee.value=12; comp.ratio.value=3; comp.attack.value=.01; comp.release.value=.25;
       const makeup = ctx.createGain(); makeup.gain.value = 1.15;
-      master.connect(comp); comp.connect(makeup); makeup.connect(ctx.destination);
+      master.connect(comp); comp.connect(makeup); makeup.connect(ctx.destination); last = makeup;
     }
     bgm = ctx.createGain(); bgm.gain.value = bgmOn ? .75 : 0; bgm.connect(master);
     sfx = ctx.createGain(); sfx.gain.value = 1.0; sfx.connect(master);
@@ -9754,11 +9765,12 @@ const Sound = (()=>{
       const peak=cl(v/127,.05,1)*.1, rel=Math.min(d*.5,1.2), end=t+d;
       const lp=ctx.createBiquadFilter(); lp.type='lowpass'; lp.frequency.value=1600;
       const hp=ctx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=150; hp.Q.value=.7;
-      const g=ctx.createGain();
+      const g=ctx.createGain(); g.gain.value=0;
       g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(peak,t+.03);
       const relAt=t+Math.max(d-rel,.03);
-      g.gain.setTargetAtTime(peak*.7,t+.03,Math.max(.3,d*.6));
-      g.gain.cancelScheduledValues(relAt); g.gain.setTargetAtTime(.0001,relAt,rel/4);
+      /* (the loud ポーン, 2027/01/02, user: here a cancelScheduledValues(relAt) stood before the last one. a chord started late, the page held up over its relAt, had every time moved up to now,
+         so that took away its rise too, and it sounded at a gain node's own 1, 30 to 40 times its loudness. not needed: a later event ends the one before) */
+      g.gain.setTargetAtTime(peak*.7,t+.03,Math.max(.3,d*.6)); g.gain.setTargetAtTime(.0001,relAt,rel/4);
       lp.connect(hp); hp.connect(g); g.connect(bgm); send(g,.5);
       const parts=[lp,hp,g]; let first=null;
       for(const [cents,pan] of [[-6,-.6],[0,0],[6,.6]]){
@@ -9838,12 +9850,14 @@ const Sound = (()=>{
     t0 = loop0;
     (function tick(){
       if(my!==gen) return;
-      const now = ctx.currentTime, until = now + .2;
+      const now = ctx.currentTime, until = now + .2; if(box.a){ if(box.tick && now - box.tick > .15) boxNote('tick ' + Math.round((now - box.tick)*1000)); box.tick = now; }
       while(now > loop0 + L){ loop0 += L; cur = 0; }
       while(cur < flat.length && loop0 + flat[cur].t <= until){
         // with the music turned off nothing is played (10/20: its volume alone went to 0, and the reverb, which is fed before
         // that volume, went on sounding the song faintly). the clock runs on, so turned back on it comes in on the beat
-        const e = flat[cur++]; if(bgmOn) e.fn(loop0+e.t, e.m, e.d, e.v);
+        const e = flat[cur++]; if(!bgmOn) continue;
+        /* (a note whose moment has gone by, the page held up: they all came at once as it went on. a hair late it is played now; later, for what is left of it while that is more than half; else let go) */
+        const late = now + .01 - (loop0 + e.t); if(late <= 0) e.fn(loop0 + e.t, e.m, e.d, e.v); else if(late < .08) e.fn(now + .01, e.m, e.d, e.v); else if(late < e.d*.5) e.fn(now + .01, e.m, e.d - late, e.v);
       }
       if(cur >= flat.length && now >= loop0 + L - .03){ loop0 += L; cur = 0; }
       setTimeout(tick, 25);
@@ -10038,8 +10052,10 @@ const Sound = (()=>{
      let go when the sound ends */
   /* (12/20, user: every bird she has a voice for gets it: ジョウビタキ, コマドリ, スズメ too. コマドリ's drawn call below stays only for its length) */
   const REC_SRC = {'ウグイス':'eyJ2IjoxLCJUIjo1LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjEwMCwicmwiOjE2Nn0sInBhciI6eyJobSI6MSwicnYiOjUwLCJydCI6MS41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAuMDE3MiwyMTc5XSxbMC4wODM5LDIxNzldXX0seyJwIjpbWzAuMDk5NSwyMTc5XSxbMS4yNzMzLDIxNzldXX0seyJwIjpbWzEuNzkzNywzNTg1LjJdLFsxLjg2NDYsMjYzNS4yXV19LHsicCI6W1sxLjY0Miw1ODY5XSxbMS42OTMxLDY0OTguM10sWzEuNzI2MSw5MDg0LjZdXX0seyJwIjpbWzEuNDEzMiwyMjE4LjhdLFsxLjQ0OTUsMjI2MC44XSxbMS40ODksMzIxNS4zXV19LHsicCI6W1szLjAwODcsODU5LjFdLFszLjI1OTEsODU5LjddXX0seyJwIjpbWzMuMzM3MSw4NjAuMV0sWzMuNTE1MSw4NjEuMl1dfSx7InAiOltbMy42MDE0LDg2MS45XSxbMy43MzgsODY0LjddXX0seyJwIjpbWzMuODA0LDE0MjVdLFszLjg1MDIsMTc5MS44XV19LHsicCI6W1sxLjUxLDIyMTguOF0sWzEuNTQ2MywyMjYwLjhdLFsxLjU4NTgsMzIxNS4zXV19LHsicCI6W1szLjkxNjIsMjUzMS41XSxbMy45NTA4LDMxMTIuNl1dfSx7InAiOltbNC4wMjgsMjQ3MS43XSxbNC4wNTk5LDMxNDddXX0seyJwIjpbWzQuMDksMjEyOC43XSxbNC4xNDg1LDE5NDUuM11dfV0sInZhcnMiOltdfQ==', 'サンコウチョウ':'eyJ2IjoxLCJUIjoyLCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6MTIsImRjIjo3NCwic3UiOjEwMCwicmwiOjV9LCJwYXIiOnsiaG0iOjEsInJ2IjozMCwicnQiOjEsInNwIjo0MH0sInN0cm9rZXMiOlt7InAiOltbMCwzNDcwLjNdLFswLjE3ODUsMzcwNi45XV19LHsicCI6W1swLjMyNjksMjE0Ni43XSxbMC40ODUyLDIyNTUuNl1dfSx7InAiOltbMC41NjAzLDIyNzQuNF0sWzAuNzE4NiwyMzg5LjddXX0seyJwIjpbWzAuODAyMiwzNzYyLjldLFswLjg1ODksMzczMV0sWzEuMDI5MSwzMDczLjZdXX0seyJwIjpbWzEuNDYsMTM4Mi44XSxbMS41MjQzLDE1NzQuNV0sWzEuNTYzNiwzMTk3LjldXX0seyJwIjpbWzEuNzMsMTQ2NV0sWzEuNzk0MywxNjY4LjJdLFsxLjgzMzYsMzM4OC4xXV19LHsicCI6W1sxLjIsMTM4Mi44XSxbMS4yNjQzLDE1NzQuNV0sWzEuMzAzNiwzMTk3LjldXX1dLCJ2YXJzIjpbXX0=',
-    'ジョウビタキ':'eyJ2IjoxLCJUIjo0LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjU5LCJybCI6MzQ5fSwicGFyIjp7ImhtIjowLCJydiI6MTMsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNDcyNy41XSxbMC4xNjYxLDQ4MjJdXX0seyJwIjpbWzEuMDQsNDcyNy41XSxbMS4yMDYxLDQ4MjJdXX0seyJwIjpbWzIuMDEsNDcyNy41XSxbMi4xNzYxLDQ4MjJdXX0seyJwIjpbWzMuMDQsNDcxNy45XSxbMy4xODkzLDQ3NDQuNl1dfV0sInZhcnMiOltdfQ==', 'コマドリ':'eyJ2IjoyLCJUIjoxLjEsInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJzaW5lIiwiaGIiOlsxLDAuODg1LDAuNDI2LDAuMTMzLDAuMiwwLjIzNiwwLjE0MywwLDAuMTExLDAuMTQxLDAuMDkxLDAsMC4wNzcsMC4xMDEsMC4wNjcsMF0sImhtIjowLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDQsInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjozLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDksInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfV0sInBhciI6eyJydiI6NTAsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsMzc4Mi4yXSxbMC4wOTkxLDM3ODIuMl1dLCJ2IjowfSx7InAiOltbMC4xMSwyNjc0LjRdLFswLjIwOTEsMjcwMC42XV0sInYiOjB9LHsicCI6W1swLjIxLDE4OTEuMV0sWzAuMjU5MSwxODkxLjFdXSwidiI6MH0seyJwIjpbWzAuMjY4NiwxOTU4LjNdLFswLjMyMDEsMjA4Ml1dLCJ2IjowfSx7InAiOltbMC4zMjk2LDIwNDcuNl0sWzAuMzU2NSwxNjk0LjZdXSwidiI6MH0seyJwIjpbWzAuMzc5NiwyMDU2LjFdLFswLjQwNjUsMTcwMS42XV0sInYiOjB9LHsicCI6W1swLjQyOTYsMjA2NC42XSxbMC40NTY1LDE3MDguNl1dLCJ2IjowfSx7InAiOltbMC40Nzk2LDIwNzMuMV0sWzAuNTA2NSwxNzE1LjddXSwidiI6MH0seyJwIjpbWzAuNTI5NiwyMDgxLjddLFswLjU1NjUsMTcyMi44XV0sInYiOjB9LHsicCI6W1swLjU3OTYsMjA5MC4zXSxbMC42MDY1LDE3MjkuOV1dLCJ2IjowfSx7InAiOltbMC42Mjk2LDIwOTguOV0sWzAuNjU2NSwxNzM3XV0sInYiOjB9LHsicCI6W1swLjY3OTYsMjEwNy42XSxbMC43MDY1LDE3NDQuMl1dLCJ2IjowfSx7InAiOltbMC43Mjk2LDIxMTYuM10sWzAuNzU2NSwxNzUxLjRdXSwidiI6MH0seyJwIjpbWzAuNzc5NiwyMTI1LjFdLFswLjgwNjUsMTc1OC43XV0sInYiOjB9LHsicCI6W1swLjgyOTYsMjEzMy44XSxbMC44NTY1LDE3NjUuOV1dLCJ2IjowfSx7InAiOltbMC44Nzk2LDIxNDIuN10sWzAuOTA2NSwxNzczLjJdXSwidiI6MH0seyJwIjpbWzAuOTI5NiwyMTUxLjVdLFswLjk1NjUsMTc4MC42XV0sInYiOjB9LHsicCI6W1swLjk3OTYsMjE2MC40XSxbMS4wMDY1LDE3ODcuOV1dLCJ2IjowfSx7InAiOltbMS4wMjk2LDIxNjkuNF0sWzEuMDU2NSwxNzk1LjNdXSwidiI6MH1dLCJ2YXJzIjpbXX0=', 'スズメ':'eyJ2IjoyLCJUIjowLjUsInZpIjoxLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJjdXN0b20iLCJoYiI6WzEsMCwwLjEwOCwwLjE5OCwwLjI2NCwwLjMxOSwwLjQwMSwwLjQzNCwwLjUxMywwLjU2NSwwLjY0MiwwLjczNSwwLjgxNSwwLjg3NSwwLjk0MSwwXSwiaG0iOjAsIkUiOnsiYXQiOjYwLCJkYyI6MjYsInN1IjoyNiwicmwiOjQwMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo1OCwicnIiOjMxMCwiamkiOjQ2LCJueiI6MiwiZGIiOjI0fSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6MSwiZGMiOjUsInN1Ijo4MSwicmwiOjE5MX0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo5LCJyciI6MTgwLCJqaSI6MCwibnoiOjIsImRiIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjB9XSwicGFyIjp7InJ2Ijo1LCJydCI6MC41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNjkyOC43XSxbMC4wNTcxLDUzMzAuMV0sWzAuMDcxLDI3NjQuM11dLCJ2IjowfSx7InAiOltbMC4zOSw2OTI4LjddLFswLjQ0NzEsNTMzMC4xXSxbMC40NjEsMjc2NC4zXV0sInYiOjB9XSwidmFycyI6W119'};
-  const REC_TUNE = true, REC_GAIN = .16;     // (gain: measured, 12/17: at .3 it was 8-9 dB louder overall than the drawn calls (long held notes, not short syllables))
+    'ジョウビタキ':'eyJ2IjoxLCJUIjo0LCJ3YXZlIjoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImVudiI6eyJhdCI6NjAsImRjIjoyNiwic3UiOjU5LCJybCI6MzQ5fSwicGFyIjp7ImhtIjowLCJydiI6MTMsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNDcyNy41XSxbMC4xNjYxLDQ4MjJdXX0seyJwIjpbWzEuMDQsNDcyNy41XSxbMS4yMDYxLDQ4MjJdXX0seyJwIjpbWzIuMDEsNDcyNy41XSxbMi4xNzYxLDQ4MjJdXX0seyJwIjpbWzMuMDQsNDcxNy45XSxbMy4xODkzLDQ3NDQuNl1dfV0sInZhcnMiOltdfQ==', 'コマドリ':'eyJ2IjoyLCJUIjoxLjEsInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJzaW5lIiwiaGIiOlsxLDAuODg1LDAuNDI2LDAuMTMzLDAuMiwwLjIzNiwwLjE0MywwLDAuMTExLDAuMTQxLDAuMDkxLDAsMC4wNzcsMC4xMDEsMC4wNjcsMF0sImhtIjowLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDQsInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjozLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NDksInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlfV0sInBhciI6eyJydiI6NTAsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsMzc4Mi4yXSxbMC4wOTkxLDM3ODIuMl1dLCJ2IjowfSx7InAiOltbMC4xMSwyNjc0LjRdLFswLjIwOTEsMjcwMC42XV0sInYiOjB9LHsicCI6W1swLjIxLDE4OTEuMV0sWzAuMjU5MSwxODkxLjFdXSwidiI6MH0seyJwIjpbWzAuMjY4NiwxOTU4LjNdLFswLjMyMDEsMjA4Ml1dLCJ2IjowfSx7InAiOltbMC4zMjk2LDIwNDcuNl0sWzAuMzU2NSwxNjk0LjZdXSwidiI6MH0seyJwIjpbWzAuMzc5NiwyMDU2LjFdLFswLjQwNjUsMTcwMS42XV0sInYiOjB9LHsicCI6W1swLjQyOTYsMjA2NC42XSxbMC40NTY1LDE3MDguNl1dLCJ2IjowfSx7InAiOltbMC40Nzk2LDIwNzMuMV0sWzAuNTA2NSwxNzE1LjddXSwidiI6MH0seyJwIjpbWzAuNTI5NiwyMDgxLjddLFswLjU1NjUsMTcyMi44XV0sInYiOjB9LHsicCI6W1swLjU3OTYsMjA5MC4zXSxbMC42MDY1LDE3MjkuOV1dLCJ2IjowfSx7InAiOltbMC42Mjk2LDIwOTguOV0sWzAuNjU2NSwxNzM3XV0sInYiOjB9LHsicCI6W1swLjY3OTYsMjEwNy42XSxbMC43MDY1LDE3NDQuMl1dLCJ2IjowfSx7InAiOltbMC43Mjk2LDIxMTYuM10sWzAuNzU2NSwxNzUxLjRdXSwidiI6MH0seyJwIjpbWzAuNzc5NiwyMTI1LjFdLFswLjgwNjUsMTc1OC43XV0sInYiOjB9LHsicCI6W1swLjgyOTYsMjEzMy44XSxbMC44NTY1LDE3NjUuOV1dLCJ2IjowfSx7InAiOltbMC44Nzk2LDIxNDIuN10sWzAuOTA2NSwxNzczLjJdXSwidiI6MH0seyJwIjpbWzAuOTI5NiwyMTUxLjVdLFswLjk1NjUsMTc4MC42XV0sInYiOjB9LHsicCI6W1swLjk3OTYsMjE2MC40XSxbMS4wMDY1LDE3ODcuOV1dLCJ2IjowfSx7InAiOltbMS4wMjk2LDIxNjkuNF0sWzEuMDU2NSwxNzk1LjNdXSwidiI6MH1dLCJ2YXJzIjpbXX0=', 'スズメ':'eyJ2IjoyLCJUIjowLjUsInZpIjoxLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJjdXN0b20iLCJoYiI6WzEsMCwwLjEwOCwwLjE5OCwwLjI2NCwwLjMxOSwwLjQwMSwwLjQzNCwwLjUxMywwLjU2NSwwLjY0MiwwLjczNSwwLjgxNSwwLjg3NSwwLjk0MSwwXSwiaG0iOjAsIkUiOnsiYXQiOjYwLCJkYyI6MjYsInN1IjoyNiwicmwiOjQwMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo1OCwicnIiOjMxMCwiamkiOjQ2LCJueiI6MiwiZGIiOjI0fSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6MSwiZGMiOjUsInN1Ijo4MSwicmwiOjE5MX0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1Ijo5LCJyciI6MTgwLCJqaSI6MCwibnoiOjIsImRiIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjB9XSwicGFyIjp7InJ2Ijo1LCJydCI6MC41LCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAsNjkyOC43XSxbMC4wNTcxLDUzMzAuMV0sWzAuMDcxLDI3NjQuM11dLCJ2IjowfSx7InAiOltbMC4zOSw2OTI4LjddLFswLjQ0NzEsNTMzMC4xXSxbMC40NjEsMjc2NC4zXV0sInYiOjB9XSwidmFycyI6W119',
+    /* (2027/01/02, user: the four drawn for 鳥みくじ. エナガ: one voice for it and シマエナガ) */
+    'ウソ':'eyJ2IjoyLCJUIjoxLCJ2aSI6MCwicmluIjowLCJyb3V0IjpudWxsLCJ2b2ljZXMiOlt7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjowLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6NTksInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjIwLCJqaSI6MCwibnoiOjAsImRiIjowLCJzaCI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjAsInNoIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MCwic2giOjB9LHsid3YiOiJzaW5lIiwiaGIiOlsxLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwXSwiaG0iOjIwLCJFIjp7ImF0Ijo2LCJkYyI6ODAsInN1IjoxMDAsInJsIjozMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1IjowLCJyciI6MTgwLCJqaSI6MCwibnoiOjAsImRiIjowLCJzaCI6MH1dLCJwYXIiOnsicnYiOjI4LCJydCI6MSwic3AiOjQwfSwic3Ryb2tlcyI6W3sicCI6W1swLDI3NTguNV0sWzAuMTk4OSwyOTI3LjJdXSwidiI6MH0seyJwIjpbWzAuMzQxOSwyODQxLjZdLFswLjU0ODcsMjc3OS4xXV0sInYiOjB9XSwidmFycyI6W119', 'メジロ':'eyJ2IjoyLCJUIjoxLjcsInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJzaW5lIiwiaGIiOlsxLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwXSwiaG0iOjAsIkUiOnsiYXQiOjEyLCJkYyI6NzQsInN1IjoxMDAsInJsIjo0MDB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MjUsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjAsInNoIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MCwic2giOjB9LHsid3YiOiJzaW5lIiwiaGIiOlsxLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwXSwiaG0iOjIwLCJFIjp7ImF0Ijo2LCJkYyI6ODAsInN1IjoxMDAsInJsIjozMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1IjowLCJyciI6MTgwLCJqaSI6MCwibnoiOjAsImRiIjowLCJzaCI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjAsInNoIjowfV0sInBhciI6eyJydiI6MjcsInJ0IjoxLCJzcCI6NDB9LCJzdHJva2VzIjpbeyJwIjpbWzAuMDY5NCw2ODQ4LjZdLFswLjE0NjgsNjY0MS4yXSxbMC4xODU0LDM2NDUuM11dLCJ2IjowfSx7InAiOltbMC4zMzU1LDY0MDYuM10sWzAuNDE3Nyw2MDgwLjNdLFswLjQ1NCwzMjEzLjNdXSwidiI6MH0seyJwIjpbWzAuNjQ5NSw3MTc5LjRdLFswLjczMTEsNjM1NS40XSxbMC43NjgsMzg0OS44XV0sInYiOjB9LHsicCI6W1swLjk0ODQsNzI4Ni43XSxbMS4wMzM1LDYxNTYuM10sWzEuMTEyMywxMTAzOS44XV0sInYiOjB9XSwidmFycyI6W119', 'エナガ':'eyJ2IjoyLCJUIjowLjgsInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJzcXVhcmUiLCJoYiI6WzEsMC43MDcsMC4zMzMsMCwwLjIsMC4yMzYsMC4xNDMsMCwwLjExMSwwLjE0MSwwLjA5MSwwLDAuMDc3LDAuMTAxLDAuMDY3LDBdLCJobSI6MTAwLCJFIjp7ImF0Ijo2MCwiZGMiOjI2LCJzdSI6MTAwLCJybCI6NzZ9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjIwLCJqaSI6MCwibnoiOjAsImRiIjo0OSwic2giOjEwMH0seyJ3diI6InNpbmUiLCJoYiI6WzAuMjU4LDAuMTA5LDAuMTUyLDAuMDk5LDAuMDc1LDAuMDY2LDAuMDYxLDAuMDMyLDAuMDI3LDAuMDI3LDAuMDkxLDAuMDgzLDAuMDc3LDAuMDcxLDAuMDY3LDAuMDYzXSwiaG0iOjIwLCJFIjp7ImF0Ijo2LCJkYyI6ODAsInN1IjoxMDAsInJsIjozMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1IjowLCJyciI6MTgwLCJqaSI6MCwibnoiOjAsImRiIjowLCJzaCI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjAsInNoIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MCwic2giOjB9XSwicGFyIjp7InJ2Ijo0NiwicnQiOjEuNSwic3AiOjQwfSwic3Ryb2tlcyI6W3sicCI6W1swLjAwNzEsOTE0Ml0sWzAuMDkzLDUwMDUuMl1dLCJ2IjowfSx7InAiOltbMC4wOTk5LDg4OTcuMl0sWzAuMTYzOSw1MTQxLjhdXSwidiI6MH0seyJwIjpbWzAuMTg4OSw4Njg3LjJdLFswLjIyNDEsNTcwMy43XV0sInYiOjB9LHsicCI6W1swLjIzMTgsODQxMS42XSxbMC4yNjQxLDU2OTMuNV1dLCJ2IjowfSx7InAiOltbMC4yNjk1LDgxNjYuOF0sWzAuMjk2Myw1NjA1LjldXSwidiI6MH0seyJwIjpbWzAuMzA1OCw3NzAwXSxbMC4zMzUyLDUzNzAuMV1dLCJ2IjowfV0sInZhcnMiOltdfQ==', 'ヤマガラ':'eyJ2IjoyLCJUIjoxLjksInZpIjowLCJyaW4iOjAsInJvdXQiOm51bGwsInZvaWNlcyI6W3sid3YiOiJwdWxzZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoxMDAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjg2LCJybCI6MzZ9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6NzAsInJyIjoyMzUsImppIjoxMDAsIm56IjowLCJkYiI6NjAsInNoIjoxMDB9LHsid3YiOiJzaW5lIiwiaGIiOlsxLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwXSwiaG0iOjIwLCJFIjp7ImF0Ijo2LCJkYyI6ODAsInN1IjoxMDAsInJsIjozMH0sInZvbCI6MTAwLCJtdXRlIjpmYWxzZSwic29sbyI6ZmFsc2UsInJ1IjowLCJyciI6MTgwLCJqaSI6MCwibnoiOjAsImRiIjowLCJzaCI6MH0seyJ3diI6InNpbmUiLCJoYiI6WzEsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDBdLCJobSI6MjAsIkUiOnsiYXQiOjYsImRjIjo4MCwic3UiOjEwMCwicmwiOjMwfSwidm9sIjoxMDAsIm11dGUiOmZhbHNlLCJzb2xvIjpmYWxzZSwicnUiOjAsInJyIjoxODAsImppIjowLCJueiI6MCwiZGIiOjAsInNoIjowfSx7Ind2Ijoic2luZSIsImhiIjpbMSwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMCwwLDAsMF0sImhtIjoyMCwiRSI6eyJhdCI6NiwiZGMiOjgwLCJzdSI6MTAwLCJybCI6MzB9LCJ2b2wiOjEwMCwibXV0ZSI6ZmFsc2UsInNvbG8iOmZhbHNlLCJydSI6MCwicnIiOjE4MCwiamkiOjAsIm56IjowLCJkYiI6MCwic2giOjB9XSwicGFyIjp7InJ2Ijo0MCwicnQiOjEuMywic3AiOjQwfSwic3Ryb2tlcyI6W3sicCI6W1swLDI4MTMuNV0sWzAuMTEyMywzMjQ5LjJdLFswLjI5NTIsMzMxOC45XV0sInYiOjB9LHsicCI6W1swLjQ4MzYsMjY1M10sWzAuNTk4OCwzMTQzLjFdLFswLjc3MzYsMzIwMy4xXV0sInYiOjB9LHsicCI6W1swLjk4NjQsMjY5OC42XSxbMS4xMTksMzExOC40XSxbMS4yOTIzLDMxNDAuNl1dLCJ2IjowfV0sInZhcnMiOltdfQ=='};
+  const REC_TUNE = true, REC_EVEN = .22, REC_GAIN = .16;     // (gain: measured, 12/17: at .3 it was 8-9 dB louder overall than the drawn calls (long held notes, not short syllables))
   const recV = {};
   const recSS = x=>{ x = Math.min(1, Math.max(0, x)); return x*x*(3 - 2*x); };
   function recData(kind){
@@ -10112,6 +10128,8 @@ const Sound = (()=>{
         n.connect(bp).connect(ng).connect(bus); n.start(t0, Math.random()*1.5); n.stop(t0 + dur + .01); }
     }
     oc.startRendering().then(b=>{ const d = b.getChannelData(0); let mx = 0; for(const x of d) mx = Math.max(mx, Math.abs(x)); if(mx > 0) for(let i=0;i<d.length;i++) d[i] *= .89/mx;
+      // a voice of many overtones is all peaks, and came out quiet (ヤマガラ 6 dB under スズメ): its loudest 50 ms brought up to REC_EVEN, none down
+      let top = 0; const w = Math.round(sr*.05); for(let i=0;i<d.length;i+=Math.round(w/3)){ let e = 0; for(let j=i;j<Math.min(d.length, i + w);j++) e += d[j]*d[j]; top = Math.max(top, e/w); } R.up = Math.max(1, REC_EVEN/Math.sqrt(top || 1));
       R.buf = b; R.len = b.duration; if(CALLS[kind]) CALLS[kind].len = b.duration; });
   }
   function callRec(kind, m, vol, pan, cents){
@@ -10122,7 +10140,7 @@ const Sound = (()=>{
       let best = R.ref; for(const n of lad) if(Math.abs(n - R.ref) < Math.abs(best - R.ref) || best === R.ref) best = n; s = best - R.ref; }
     const rate = Math.pow(2, (s*100 + (cents || 0))/1200);
     const t = ctx.currentTime + .005, src = ctx.createBufferSource(); src.buffer = R.buf; src.playbackRate.value = rate;
-    const out = ctx.createGain(); out.gain.value = REC_GAIN*vol; let node = out;
+    const out = ctx.createGain(); out.gain.value = REC_GAIN*R.up*vol; let node = out;
     if(ctx.createStereoPanner){ const p = ctx.createStereoPanner(); p.pan.value = cl(pan, -1, 1); out.connect(p); node = p; }
     node.connect(sfx); send(out, .6); src.connect(out);
     src.onended = ()=>{ src.disconnect(); out.disconnect(); if(node !== out) node.disconnect(); };
@@ -10192,17 +10210,34 @@ const Sound = (()=>{
   // the song from its top plus the written-down voices, rendered faster than real time into a buffer
   async function renderOffline(id, dur){
     const O = window.OfflineAudioContext || window.webkitOfflineAudioContext, sr = 48000;
-    const keep = {ctx, master, bgm, sfx, rev, revIn, sends};
+    const keep = {ctx, master, last, bgm, sfx, rev, revIn, sends};
     ctx = new O(2, Math.ceil(sr*dur), sr); sends = {};
     graph(); bgm.gain.value = .75;
     const T = TRACKS[id];
     if(T) for(let l0=0; l0<dur; l0+=T.song.loopSec) for(const e of T.flat){ const tt = l0 + e.t; if(tt < dur) e.fn(tt + .005, e.m, e.d, e.v); }
     for(const e of recEvents) if(e.t < dur){ if(e.sy) syllAt(e.t + .005, e.m, e.vol, e.pan, e.cents, e.sy); else chirpAt(e.t + .005, e.m, e.vol, e.pan, e.style, e.cents); }
     const buf = await ctx.startRendering();
-    ({ctx, master, bgm, sfx, rev, revIn, sends} = keep);
+    ({ctx, master, last, bgm, sfx, rev, revIn, sends} = keep);
     return buf;
   }
-  return {init, start, switchTo, fadeOut, songPos, songOf:k=>TRACKS[k] && TRACKS[k].song, chord, chirp, call, chime, bell, shutter, wind, toggleMute, setBgm, duck, wake, recClock, renderOffline, get recEvents(){ return recEvents; }, get ready(){ return !!ctx; }, get playing(){ return gen > 0; }};
+  /* (dev only. 2027/01/02, user: now and then in flight a loud ポーン, and the song far off after it. not found by reading, nor in fifteen minutes of flight written out) what the sound was
+     doing for the last 30 s: how loud it left the game (out), the song's share and the effects' (dB under full, every 0.1 s), and what was asked of it. copied as text from the settings.
+     a noise that was heard and is not in `out` did not come from the game */
+  const box = {a:null, L:[], E:[], m:[99, 99, 99], t:0, f:0, tick:0, hold:false, at:null};
+  function boxNote(w){ if(!box.a || box.hold) return; box.E.push([performance.now(), w]); if(box.E.length > 400) box.E.splice(0, 100); }
+  function boxInit(){ box.a = [last, bgm, sfx].map(n=>{ const a = ctx.createAnalyser(); a.fftSize = 2048; n.connect(a); return a; }); box.buf = new Float32Array(2048);
+    ctx.addEventListener('statechange', ()=>boxNote('ctx ' + ctx.state)); for(const k of ['blur', 'focus']) addEventListener(k, ()=>boxNote(k)); document.addEventListener('visibilitychange', ()=>boxNote(document.visibilityState)); }
+  function boxTick(){
+    if(!box.a) return; const t = performance.now(), gap = t - box.f; if(box.f && gap > 120) boxNote('frame ' + Math.round(gap)); box.f = t; if(box.hold) return;
+    box.a.forEach((a, i)=>{ a.getFloatTimeDomainData(box.buf); let e = 0; for(const x of box.buf) e += x*x; box.m[i] = Math.min(box.m[i], Math.round(-10*Math.log10(e/2048 + 1e-9))); });
+    if(t - box.t < 100) return; box.L.push([t, ...box.m]); if(box.L.length > 300) box.L.shift(); box.m = [99, 99, 99]; box.t = t;
+    if(!box.at || t - box.at[0] > 1000){ const c = ctx.currentTime*1000; if(box.at && Math.abs((c - box.at[1]) - (t - box.at[0])) > 60) boxNote('clock ' + Math.round((c - box.at[1]) - (t - box.at[0]))); box.at = [t, c]; }   // (the sound's own clock behind the page's: it was held up, or taken by another app)
+  }
+  function boxText(){ const t1 = box.L.length ? box.L[box.L.length - 1][0] : 0, row = i=>box.L.map(l=>l[i]).join(' ');
+    return ['音の記録 1', 'day ' + curStage + ' song ' + playingId + ' ctx ' + (ctx ? ctx.state + ' ' + ctx.sampleRate : 'none') + ' bgm ' + bgmOn + ' ducked ' + ducked + ' flock ' + flock.length, 'out ' + row(1), 'bgm ' + row(2), 'sfx ' + row(3),
+      'ev ' + box.E.filter(e=>t1 - e[0] < 30500).map(e=>((e[0] - t1)/1000).toFixed(1) + ' ' + e[1]).join(' | ')].join('\n'); }
+  const noted = (k, f)=>(...a)=>{ if(box.a) boxNote(k + ' ' + a.map(x=>typeof x === 'number' ? +x.toFixed(2) : x).join(',')); return f(...a); };
+  return {boxTick, boxText, boxHold:on=>{ box.hold = on; }, init, start:noted('start', start), switchTo:noted('switch', switchTo), fadeOut:noted('fade', fadeOut), songPos, songOf:k=>TRACKS[k] && TRACKS[k].song, chord, chirp:noted('chirp', chirp), call:noted('call', call), chime:noted('chime', chime), bell:noted('bell', bell), shutter, wind, toggleMute, setBgm:noted('bgm', setBgm), duck:noted('duck', duck), wake, recClock, renderOffline, get recEvents(){ return recEvents; }, get ready(){ return !!ctx; }, get playing(){ return gen > 0; }};
 })();
 
 /* ============ floating notes ============ */
@@ -10593,7 +10628,7 @@ const CALLS = {
   'キバタン':{len:1.5, syl:[{at:0, step:0, d:.55, g0:.9, gt:.12, g1:1.04}, {at:.72, step:-1, d:.62, g0:1.05, gt:.08, g1:.95, v:.9}]},
   /* (12/20) her voices only (REC_SRC): no drawn call. an entry here makes the bird sing it while it waits; len becomes the voice's own */
   'ジョウビタキ':{len:1, syl:[]},
-  'スズメ':{len:1, syl:[]},
+  'スズメ':{len:1, syl:[]}, 'ウソ':{len:1, syl:[]}, 'メジロ':{len:1, syl:[]}, 'エナガ':{len:1, syl:[]}, 'ヤマガラ':{len:1, syl:[]},
   'コンゴウインコ':{len:2.3, syl:[{at:0, step:-2, d:.7, g0:.92, gt:.15}, {at:.86, step:0, d:.45, g0:.96, gt:.06, v:.9}, {at:1.42, step:2, d:.82, g0:1.0, gt:.06, g1:.96}]},
 };
 function voiceCents(def){ let h=0; for(const c of (def.id||'')) h=(h*31+c.charCodeAt(0))%997; return (h%61)-30; }
@@ -14531,7 +14566,7 @@ renderer.setAnimationLoop(()=>{
   // exporting: the exporter steps the clock frame by frame; the loop must not add real time to it
   // (it did, through getDelta: the rare one's glow pulsed far too fast and the singing kept cutting short)
   if(Rec.on && !Rec.live) return;
-  const dt = Math.min(clock.getDelta(), 0.05);
+  const dt = Math.min(clock.getDelta(), 0.05); Sound.boxTick();
   if(Prologue.hold) return;                              // (behind the loading page nothing is drawn: it would only hold up what is being loaded and made)
   if(Rec.on){ if(Rec.step(dt)) Rec.restart(); return; }   // live preview: record mode drives everything itself
   // photo mode and the settings sheet stop time: nothing steps, the pose holds
