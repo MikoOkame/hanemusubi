@@ -3050,7 +3050,7 @@ const seaStage = (()=>{
   // was a row of facets); and the waves flatten with distance from the camera (far off they stood as hills in the haze).
   // the waves grow out of the calm sea past EDGE.r0 (all their steepness scaled by how rough it is there)
   const seaSky = S.glint ? new THREE.Mesh(sea.geometry, waterSky(sky, S.glint, {t:shalTex, o:SHAL_O, l:SHAL_L})) : null;   // (the light on the water)
-  if(seaSky){ seaSky.rotation.x = -Math.PI/2; seaSky.renderOrder = 1; root.add(seaSky); }
+  if(seaSky){ seaSky.rotation.x = -Math.PI/2; seaSky.renderOrder = .9; root.add(seaSky); }      /* (always before the swells. at the same number the two, both following the bird, took turns at being first, 8 times a second in flight; and where the swells were first, their troughs, 10 cm over the water, let the light through in hard-edged patches. 2027/01/01, user: it flickers) */
   /* what grows on the island (2027/01/01): grass and small flowers in clumps, on cards (clumpMat, flowerAtlas), strewn over its green once and for all: all of them
      seen from near by, a few from afar. the island itself, and where one lands on it, as they were */
   let isleGreen = null; const isleFog = srgb(S.fog);
@@ -5111,7 +5111,7 @@ function makeMountainStage(key = 'mountain'){
         }`});
     const m = new THREE.Mesh(lakeMesh.geometry, mat); m.position.copy(lakeMesh.position); m.position.y += .04; m.renderOrder = 1; root.add(m); return m;
   })() : null;
-  const glints = S.glint && !lakeSky ? [water, lakeMesh].filter(Boolean).map(w=>{ const m = new THREE.Mesh(w.geometry, waterSky(sky, S.glint)); m.position.copy(w.position); m.renderOrder = 1; root.add(m); return m; }) : [];   // (the light on the water)
+  const glints = S.glint && !lakeSky ? [water, lakeMesh].filter(Boolean).map(w=>{ const m = new THREE.Mesh(w.geometry, waterSky(sky, S.glint)); m.position.copy(w.position); m.renderOrder = .9; root.add(m); return m; }) : [];   // (the light on the water; before anything that lies on it, as in the sea's day)
   function waterAt(x, z){
     if(inLake(x, z)) return LAKE.y;
     return ribbonAt(x, z);
