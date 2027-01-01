@@ -2203,7 +2203,7 @@ function treeShapeFrom(src){
     spheres = [...cells.values()].filter(c=>c.length > 6).map(ball);
   }
   const wood = woodPts.flat();
-  let rootY = 0, trunkR = .5;
+  let rootY = 0, trunkR = .5; const girth = [];
   if(wood.length){
     rootY = Math.min(...wood.map(p=>p[1]));
     // the trunk's girth: measured part way up the bare trunk, above the root flare and below the branches
@@ -2213,8 +2213,11 @@ function treeShapeFrom(src){
     for(const p of wood) if(p[1] > lo && p[1] < under){ const k = Math.floor(p[1]); (bands.get(k) || bands.set(k, []).get(k)).push(Math.hypot(p[0], p[2])); }
     const med = [...bands.values()].filter(b=>b.length >= 4).map(b=>b.sort((x,y)=>x-y)[Math.floor(b.length/2)]);
     trunkR = med.length ? Math.min(...med) : .5;
+    // how thick it is at each height, roots and all, up to the crown: [height, radius], for the camera (2027/01/02)
+    const n = 14, h = Math.max(.1, under - rootY)/n, rows = Array.from({length:n}, ()=>[]); for(const p of wood){ const k = Math.floor((p[1] - rootY)/h); if(k >= 0 && k < n) rows[k].push([p[1], Math.hypot(p[0], p[2])]); }
+    for(const r of rows) if(r.length >= 4){ r.sort((a, b)=>a[1] - b[1]); girth.push([r.reduce((a, b)=>a + b[0], 0)/r.length, r[Math.floor(r.length*.6)][1]]); }
   }
-  return {spheres, rootY, trunkR};
+  return {spheres, rootY, trunkR, girth};
 }
 function makeCrownCam(eachTree, topAt, floorAt){
   const _cv = new THREE.Vector3();
@@ -2254,7 +2257,17 @@ function makeCrownCam(eachTree, topAt, floorAt){
     if(cam.y < b) return 0;
     return Math.min(0, Math.max(b, floorAt(cam.x, cam.z, focus)) - cam.y);   // how far to drop (negative)
   }
-  return {camRoom, camUnder};
+  /* a trunk between the camera and a bird on the ground (2027/01/02, user): how far out along focus -> cam the camera can sit before the trunk (0..1). 1: none in the way, or one so near the bird that there is no room before it.
+     a tree's t.girth: {y, s, g: the model's [height, radius] rows}. where there is no room before it (NEAR) the camera goes into the middle of the wood, which is not drawn from within; and a great trunk the camera is well inside of anyway is left alone */
+  const NEAR = 2.6, girthAt = (t, y)=>{ const G = t.girth, g = G.g, h = (y - G.y)/G.s; if(h <= g[0][0]) return g[0][1]*G.s; for(let i=1;i<g.length;i++) if(h < g[i][0]) return THREE.MathUtils.mapLinear(h, g[i-1][0], g[i][0], g[i-1][1], g[i][1])*G.s; return g[g.length-1][1]*G.s; };
+  function camTrunk(focus, cam, least = 0){   /* least: trunks thinner than this (radius, m) do not count */
+    const dx = cam.x - focus.x, dz = cam.z - focus.z, L = Math.hypot(dx, dz); if(L < NEAR) return 1; let out = L;
+    const look = t=>{ if(!t.girth || !t.girth.g.length) return; const ox = t.x - focus.x, oz = t.z - focus.z, s = (ox*dx + oz*dz)/L; if(s < 0 || s > L + 3) return;
+      const y = focus.y + (cam.y - focus.y)*Math.min(1, s/L), base = t.girth.y; if(y < base - 1 || y > t.sph[0][1]) return;
+      const p = Math.abs(ox*dz - oz*dx)/L, R = girthAt(t, y) + .12; if(p >= R || R < least) return; const w = Math.sqrt(R*R - p*p); if(s - w > L || s < 1.7 || Math.abs(L - s) < R*.55) return; out = Math.min(out, Math.max(Math.min(NEAR, s), s - w - 1.1)); };
+    for(let d=0;d<=L;d+=2.5) eachTree(focus.x + dx*d/L, focus.z + dz*d/L, look); return out/L;
+  }
+  return {camRoom, camUnder, camTrunk};
 }
 
 const seaStage = (()=>{
@@ -2979,7 +2992,7 @@ const seaStage = (()=>{
         tree.updateMatrixWorld(true);
         const k = tree.scale.x, c = new THREE.Vector3();
         const sph = sh.spheres.map(([x,y,z,r,ry])=>{ c.set(x,y,z).applyMatrix4(tree.matrixWorld); return [c.x, c.y, c.z, r*k, ry*k]; });
-        isleTrees.push({x:tree.position.x, z:tree.position.z, sph, reach:Math.max(...sph.map(b=>Math.hypot(b[0]-tree.position.x, b[2]-tree.position.z) + b[3]))});
+        isleTrees.push({x:tree.position.x, z:tree.position.z, sph, girth:{y:tree.position.y, s:k, g:sh.girth}, reach:Math.max(...sph.map(b=>Math.hypot(b[0]-tree.position.x, b[2]-tree.position.z) + b[3]))});
       }
     }
     applyEnvTex();
@@ -3245,7 +3258,7 @@ const seaStage = (()=>{
   return {
     root, enter(){ scene.background = new THREE.Color(S.fog); scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar); camera.far = S.camFar || 3000; camera.updateProjectionMatrix(); },
     start:new THREE.Vector3(0,0,0), climbK:()=>1, waterLoss:true, proIsle, proRock, goalIsle,
-    camFloor:seaCamFloor, camOver, get groundWall(){ return true; }, groundWater:false, slide:false, hiddenAt:()=>false, hawks:null, camRoom:crownCam.camRoom, camUnder:crownCam.camUnder,
+    camFloor:seaCamFloor, camOver, get groundWall(){ return true; }, groundWater:false, slide:false, hiddenAt:()=>false, hawks:null, camRoom:crownCam.camRoom, camUnder:crownCam.camUnder, camTrunk:crownCam.camTrunk,
     arriveMsg:'島に着いた。ゆっくりしたら「渡りを終える」', arriveTitle:'島に着いた', bgm:'umi',
     rareMsg:'遠くの岩に、光る羽が舞い降りた', escortMsg:n=>`島で ${n} が待っていた。歌いかけてみよう`,
     // is there rock or island between a and b?
@@ -5391,7 +5404,7 @@ function makeMountainStage(key = 'mountain'){
     t.reach = K.reach*t.s;
     t.y0 = t.y + sh.rootY*t.s;                                             // root
     t.y1 = Math.min(...t.sph.map(b=>b[1]-b[4]*.5));                        // the trunk runs up into the crown
-    t.tr = sh.trunkR*t.s;
+    t.tr = sh.trunkR*t.s; t.girth = sh.girth && sh.girth.length ? {y:t.y, s:t.s, g:sh.girth} : null;
   }
   // set a tree on the ground: the trunk's foot sits on the lowest ground round it, so on a slope the
   // downhill side still touches; the uphill side sinks into the slope
@@ -6180,7 +6193,7 @@ function makeMountainStage(key = 'mountain'){
     return h;
   }
   // the camera among the trees (shared with the sea's tree)
-  const {camRoom, camUnder} = makeCrownCam(treesNear, treeTopAt, (x,z)=>terrainAt(x, z) + 1);
+  const {camRoom, camUnder, camTrunk} = makeCrownCam(treesNear, treeTopAt, (x,z)=>terrainAt(x, z) + 1);
   const _sv = new THREE.Vector3();
   function blocks(a, b){
     const d = a.distanceTo(b), n = Math.max(2, Math.ceil(d/2));
@@ -7732,7 +7745,7 @@ function makeMountainStage(key = 'mountain'){
     arriveMsg:'ゴールの丘に着いた。ゆっくりしたら「渡りを終える」', arriveTitle:'峠を越えた', bgm:S.bgm || 'yamagoe',
     rareMsg:'谷の奥に、光る羽が舞い降りた', escortMsg:n=>`丘の上で ${n} が待っていた。歌いかけてみよう`, ...(S.text || {}), storm, ending:S.ending || null, noEscort:!!S.noEscort, adriftBelow:S.stars ? S.stars.cloudY : null, noLoss:!!S.noLoss, waterLoss:S.waterLoss ?? !S.noLoss, birdGlow:S.birdGlow || 0,
     blocks, get groundUp(){ return lastNY; },
-    name:S.name, blob, splash:mSplash, groundAt, spots, useProps, startHeading:hill && S.house.start ? (S.dawn ? Math.atan2(S.dawn.passX - hill.TOWER.x, S.dawn.pass - hill.TOWER.z) : hill.out) : TD.start ? TD.start[3] : toGoal,   /* the author's start locator's facing, else toward the goal */ camRoom:(f, p)=>Math.min(camRoom(f, p), propRoom(f, p)), camUnder:(f, p)=>{ const d = propUnder(f, p); return d < 0 ? d : camUnder(f, p); }, trunkPush, sweep:wreckSweep, get treeShape(){ return kinds[0].shape; }, get leaves(){ return leafage; }, cull, get goalShape(){ return goalKind.shape; }, goalFruit(){ const G = goalKind.parts, T = trees.find(t=>t.big); if(!G || !G.fruit || !T) return []; const P = G.fruit.attributes.position, out = [], c = Math.cos(T.a), sn = Math.sin(T.a), st = Math.max(1, Math.floor(P.count/400)); for(let i=0;i<P.count;i+=st){ const x = P.getX(i)*T.s, z = P.getZ(i)*T.s; out.push(new THREE.Vector3(T.x + x*c + z*sn, T.y + P.getY(i)*T.s, T.z - x*sn + z*c)); } return out; }, get treeList(){ return trees; }, get treeStats(){ return treeStats; }, get grassStats(){ return grassStats; },
+    name:S.name, blob, splash:mSplash, groundAt, spots, useProps, startHeading:hill && S.house.start ? (S.dawn ? Math.atan2(S.dawn.passX - hill.TOWER.x, S.dawn.pass - hill.TOWER.z) : hill.out) : TD.start ? TD.start[3] : toGoal,   /* the author's start locator's facing, else toward the goal */ camRoom:(f, p)=>Math.min(camRoom(f, p), propRoom(f, p)), camUnder:(f, p)=>{ const d = propUnder(f, p); return d < 0 ? d : camUnder(f, p); }, camTrunk, trunkPush, sweep:wreckSweep, get treeShape(){ return kinds[0].shape; }, get leaves(){ return leafage; }, cull, get goalShape(){ return goalKind.shape; }, goalFruit(){ const G = goalKind.parts, T = trees.find(t=>t.big); if(!G || !G.fruit || !T) return []; const P = G.fruit.attributes.position, out = [], c = Math.cos(T.a), sn = Math.sin(T.a), st = Math.max(1, Math.floor(P.count/400)); for(let i=0;i<P.count;i+=st){ const x = P.getX(i)*T.s, z = P.getZ(i)*T.s; out.push(new THREE.Vector3(T.x + x*c + z*sn, T.y + P.getY(i)*T.s, T.z - x*sn + z*c)); } return out; }, get treeList(){ return trees; }, get treeStats(){ return treeStats; }, get grassStats(){ return grassStats; },
 
     maxFlock:S.maxFlock, rare:S.rare, open:S.open || null, close:S.close || null, landTint:S.landTint || 0, get landHue(){ return dawn ? dawn.land : storm ? storm.land : landC0; }, get birdLit(){ return S.stars ? 1 + 4.2*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY + 4, S.stars.cloudY + 26) : dawn ? 1 + .22*Math.max(0, dawn.k) : 1; }, 
     birdUnder(out, g){ if(S.stars) return out.set(.60, .61, .78).multiplyScalar(.95*THREE.MathUtils.smoothstep(bird.position.y, S.stars.cloudY + 4, S.stars.cloudY + 26)); const U = S.birdUnder; if(!U) return out.set(0, 0, 0); underC.set(U[0]); return out.set(underC.r, underC.g, underC.b).multiplyScalar(U[1]*g); },   // (over the star night's clouds a white bird was a black shape: the clouds light it from below)
@@ -9100,6 +9113,7 @@ const camFocus = new THREE.Vector3();
 const CAM_V_FOLLOW = 1.3, CAM_V_LAG = 1.8;
 let camSpd = 0;
 let camOverK = 0, camOverV = 0;                     // a hill between the camera and the bird: how much higher the view is taken to see over it (radians)
+let camTrunkK = 1, camTrunkV = 0, camTrunkT = 1, trunkWait = 0;   // a trunk between the camera and a bird on the ground: how far in the view is taken, its speed, where to, and how long the way has been blocked (+) or clear (-)
 let camRoomK = 1, camDropY = 0;       // trees in the way: how far out the camera may sit, and how far it sinks below the crowns
 /* the view's own heading. it used to be locked to the bird's, so every
    turn spun the whole world at once, from the first frame. now it trails:
@@ -9506,6 +9520,13 @@ function flight(dt){
     if(camRoomK < .999) camPos.sub(camFocus).multiplyScalar(camRoomK).add(camFocus);
     camPos.y = Math.max(camPos.y, stage.camFloor(camPos.x, camPos.z, camFocus));   // coming in must not take it back under the floor
   } else { camRoomK = 1; camDropY = 0; }
+  // a trunk in the way of a bird on the ground (never in flight: every tree passed would pull the view in). only after it has been in the way for a moment, and held a while once clear. walking past a tree of the forest does nothing (it is behind it for 2-3 s, and the view would come and go at every tree); stopping behind one does, and so does walking behind a great trunk
+  if(stage.camTrunk){
+    const on = grounded && !finale && !photo && oK <= 0, to = on ? stage.camTrunk(camFocus, camPos, walking && camTrunkT >= 1 ? 2.4 : 0) : 1;
+    if(to < 1){ trunkWait = Math.max(0, trunkWait) + dt; if(trunkWait > .4) camTrunkT = to; } else { trunkWait = Math.min(0, trunkWait) - dt; if(trunkWait < -.7 || !on) camTrunkT = 1; }
+    const w = camTrunkT < camTrunkK ? 1.7 : 1.1, d = Math.min(dt, .05); camTrunkV += (w*w*(camTrunkT - camTrunkK) - 2*w*camTrunkV)*d; camTrunkK = THREE.MathUtils.clamp(camTrunkK + camTrunkV*d, .1, 1); if(!camReady){ camTrunkK = camTrunkT = 1; camTrunkV = trunkWait = 0; }
+    if(camTrunkK < .999){ camPos.sub(camFocus).multiplyScalar(camTrunkK).add(camFocus); camPos.y = Math.max(camPos.y, stage.camFloor(camPos.x, camPos.z, camFocus)); }
+  } else { camTrunkK = camTrunkT = 1; camTrunkV = trunkWait = 0; }
   // the dance circles slowly: if the hill comes between us and the flock,
   // hold the turn and lift over it, and only ease back down once it's clear
   if(finale){
