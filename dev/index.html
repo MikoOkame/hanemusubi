@@ -2818,6 +2818,18 @@ const seaStage = (()=>{
     if(m){ clumpRay.set(_cf.set(x, 400, z), DOWN_); const h = clumpRay.intersectObject(m, false)[0]; if(h) y = Math.max(y, h.point.y + .6); }
     return y;
   }
+  /* the island's hill between the camera and the bird (2027/01/02, user): how high over the bird the camera must look from (radians) to see it over whatever of the hill is in the way, looked for along the line to it.
+     0 off the island. the hill's height is asked once for each metre of it and kept */
+  const hillAt = new Map(); let hillBox = '';
+  function hillH(x, z){
+    const k = isleBox.min.x + '|' + isleBox.max.x; if(k !== hillBox){ hillBox = k; hillAt.clear(); }
+    const at = (i, j)=>{ const q = i*4096 + j; let h = hillAt.get(q); if(h === undefined) hillAt.set(q, h = isleGround(i, j) ?? 0); return h; };
+    const i = Math.floor(x), j = Math.floor(z), u = x - i, v = z - j; return (at(i, j)*(1 - u) + at(i+1, j)*u)*(1 - v) + (at(i, j+1)*(1 - u) + at(i+1, j+1)*u)*v;
+  }
+  function camOver(f, dx, dz, r){
+    const B = isleBox; if(!isle.visible || !isle.children.length || f.x < B.min.x - r || f.x > B.max.x + r || f.z < B.min.z - r || f.z > B.max.z + r) return 0;
+    let e = 0; for(let i=1;i<=8;i++){ const d = 1.2 + (r - 1.2)*i/8; e = Math.max(e, Math.atan2(hillH(f.x + dx*d, f.z + dz*d) + .7 - f.y, d)); } return Math.min(e, 1.15);
+  }
   const crownCam = makeCrownCam(eachIsleTree, isleTreeTop, (x, z, f)=>Math.max((groundAt(x, z, -1e9) ?? 0) + 1, seaCamFloor(x, z, f) + .4));
   // island materials by part, each given its texture (envTex) when the parts come in. (the textures could once be swapped by
   // hand from a file; that is gone, so envTex is always the built-in set and the `own` checks below always hold)
@@ -3233,7 +3245,7 @@ const seaStage = (()=>{
   return {
     root, enter(){ scene.background = new THREE.Color(S.fog); scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar); camera.far = S.camFar || 3000; camera.updateProjectionMatrix(); },
     start:new THREE.Vector3(0,0,0), climbK:()=>1, waterLoss:true, proIsle, proRock, goalIsle,
-    camFloor:seaCamFloor, get groundWall(){ return true; }, groundWater:false, slide:false, hiddenAt:()=>false, hawks:null, camRoom:crownCam.camRoom, camUnder:crownCam.camUnder,
+    camFloor:seaCamFloor, camOver, get groundWall(){ return true; }, groundWater:false, slide:false, hiddenAt:()=>false, hawks:null, camRoom:crownCam.camRoom, camUnder:crownCam.camUnder,
     arriveMsg:'島に着いた。ゆっくりしたら「渡りを終える」', arriveTitle:'島に着いた', bgm:'umi',
     rareMsg:'遠くの岩に、光る羽が舞い降りた', escortMsg:n=>`島で ${n} が待っていた。歌いかけてみよう`,
     // is there rock or island between a and b?
@@ -9087,6 +9099,7 @@ const camAim = new THREE.Vector3();
 const camFocus = new THREE.Vector3();
 const CAM_V_FOLLOW = 1.3, CAM_V_LAG = 1.8;
 let camSpd = 0;
+let camOverK = 0, camOverV = 0;                     // a hill between the camera and the bird: how much higher the view is taken to see over it (radians)
 let camRoomK = 1, camDropY = 0;       // trees in the way: how far out the camera may sit, and how far it sinks below the crowns
 /* the view's own heading. it used to be locked to the bird's, so every
    turn spun the whole world at once, from the first frame. now it trails:
@@ -9460,7 +9473,7 @@ function flight(dt){
   // (it looked down on them from the same height as from high up). not in the photo mode, the dance, or the wide view of the start
   { const C = stage.camLow, low = C && !finale && !photo ? (1 - THREE.MathUtils.smoothstep(h, C.h[0], C.h[1]))*(1 - THREE.MathUtils.smoothstep(camPull, 1, 1.5))*C.by : 0, high = C && C.over && !finale && !photo ? THREE.MathUtils.smoothstep(bird.position.y, C.over[0], C.over[1])*C.over[2] : 0;   // (over: from this height to that, by so much: over the star night's clouds, for the sky)
     camLowK += (Math.max(low, high) - camLowK)*(camReady ? 1 - Math.exp(-dt/(C ? C.t : 1)) : 1); }
-  const elev = THREE.MathUtils.clamp(((BASE_ELEV - camLowK)*(1 - oK) + (oK > 0 ? O.elev*oK : 0))*(1 - fIn) + fIn*(.44 + ((FC && FC.elev || .17) - .44)*fOut) + lookPitch + camDiveK*.28 + finCamUp, -1.25, 1.45);
+  let elev = THREE.MathUtils.clamp(((BASE_ELEV - camLowK)*(1 - oK) + (oK > 0 ? O.elev*oK : 0))*(1 - fIn) + fIn*(.44 + ((FC && FC.elev || .17) - .44)*fOut) + lookPitch + camDiveK*.28 + finCamUp, -1.25, 1.45);
   aimPt.getWorldPosition(camAim);
   if(finale){ camAim.set(finale.center.x, camAim.y, finale.center.z); }
   if(!camReady) camFocus.copy(camAim);
@@ -9469,6 +9482,12 @@ function flight(dt){
   camFocus.z += (camAim.z - camFocus.z)*kH;
   camFocus.y += (camAim.y - camFocus.y)*kV;
   camFocus.y = THREE.MathUtils.clamp(camFocus.y, camAim.y - CAM_V_LAG, camAim.y + CAM_V_LAG);
+  // up over a hill that stands between (stage.camOver): it starts and stops softly (a spring that does not swing past), and comes down more slowly. (the dance has a way of its own, finCamUp)
+  if(stage.camOver){
+    const need = finale || photo ? 0 : Math.max(0, stage.camOver(camFocus, -Math.sin(eye), -Math.cos(eye), Math.cos(elev)*dist) - elev);
+    if(camReady){ const w = need > camOverK ? 2.8 : 1.1, d = Math.min(dt, .05); camOverV += (w*w*(need - camOverK) - 2*w*camOverV)*d; camOverK = Math.max(0, camOverK + camOverV*d); } else { camOverK = need; camOverV = 0; }
+    elev = Math.min(1.45, elev + camOverK);
+  } else camOverK = camOverV = 0;
   camPos.set(
     camFocus.x - Math.sin(eye)*Math.cos(elev)*dist,
     camFocus.y + Math.sin(elev)*dist,
