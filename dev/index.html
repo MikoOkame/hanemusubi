@@ -1822,17 +1822,26 @@ function makeHills(S){
       sh.vertexShader = 'varying vec3 vHill;\n' + sh.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n  vHill = transformed;' + (S.hillsBehind ? ' gl_Position.z = gl_Position.w;' : ''));
       sh.fragmentShader = `uniform sampler2D uHillN; uniform vec4 uHill; uniform float uHillW; uniform vec3 uHillC, uHillF, uHillG, uHillS; varying vec3 vHill;
 vec4 hN(float t, float v){ return textureLod(uHillN, vec2(t, v), 0.); }
+/* high mountains (h over 400; 2027/01/01, user: far too steep, and cut off flat at the top: the wave was pulled up till it stood against its ceiling): summits set round the ring, each
+   with its own height, its two flanks falling 30 to 45 degrees and easing out toward the foot, lower ones between. x: the crest's height (m), y: which flank (-1, 1), z: how far down from the top */
+vec3 peaks(float t, float R, float H, float sd, float n){ float c = t*n, id = floor(c); vec3 o = vec3(0., 0., 1.);
+  for(int i=-2;i<3;i++){ float k = id + float(i); vec4 h = textureLod(uHillN, (vec2(mod(k + n*4., n)*7. + sd*31., sd*53. + 11.) + .5)/256., 0.); h = clamp((h - .5)*2.2 + .5, 0., 1.);
+    float top = H*(.50 + .50*h.r), d = (t - (k + .5 + (h.g - .5)*.7)/n)*6.28318*R, W = top*(d < 0. ? 1.05 + .75*h.b : 1.05 + .75*h.a), x = clamp(1. - abs(d)/W, 0., 1.), y = top*(x*.62 + x*x*.38); if(y > o.x) o = vec3(y, clamp(d/(W*.05), -1., 1.), 1. - x); }
+  return o; }
 ` + sh.fragmentShader.replace('#include <map_fragment>', `
   float t = atan(vHill.x, vHill.z)*.1591549, y = vHill.y, sd = uHill.y;
   float big = clamp((hN(t*3., sd*.137).r - .5)*2.1 + .5, 0., 1.), mid = clamp((hN(t*8., sd*.071 + .3).r - .5)*2.1 + .5, 0., 1.), n = big*.62 + mid*.38; n = mix(n, 1. - abs(n*2. - 1.), uHill.w);
   float crest = uHill.x*pow(clamp(n + uHill.z, 0., 1.), 1.4) + (hN(t*14., sd*.19).g - .5)*(min(uHill.x*.10, 13. + uHill.x*.028) + 2.) + (hN(t*41., sd*.23).g - .5)*(min(uHill.x*.03, 4. + uHill.x*.012) + 1.2) + 1.;
+  float flank = 0.; if(uHill.x > 400.){ float w = (hN(t*9., sd*.33).g - .5)*.012 + (hN(t*26., sd*.41).r - .5)*.005; float rb = (hN(t*6.5 + y/uHill.x*.9, y/uHill.x*.6 + sd).r - .5)*.030*(1. - clamp(y/uHill.x, 0., 1.)) + (hN(t*17., y/uHill.x*1.7 + sd).g - .5)*.010; vec3 a1 = peaks(t + w, length(vHill.xz), uHill.x, sd, 9.), a2 = peaks(t + w*.7 + .31, length(vHill.xz), uHill.x*.56, sd + 3.7, 23.); a1 = a1.x > a2.x ? a1 : a2; float jag = smoothstep(.0, .12, a1.z);
+    crest = a1.x + uHill.x*((hN(t*19., sd*.19).g - .5)*.085*jag + (hN(t*53., sd*.23).g - .5)*.034*(.35 + .65*jag) + (hN(t*131., sd*.29).r - .5)*.012); 
+    vec3 f1 = peaks(t + w + rb, length(vHill.xz), uHill.x, sd, 9.), f2 = peaks(t + w*.7 + rb + .31, length(vHill.xz), uHill.x*.56, sd + 3.7, 23.); flank = f1.x > f2.x ? f1.y : f2.y; }   /* (the line its two sides meet in wanders on the way down) */
   // woods along the crest: a round top or a point to a cell, each its own height
   if(uHillW > .01){ float c = t*2048., id = floor(c), f = fract(c) - .5; vec4 h = textureLod(uHillN, (vec2(mod(id, 256.), 7.) + .5)/256., 0.); crest += uHillW*(.35 + 1.3*h.b)*sqrt(max(0., 1. - f*f*3.2))*smoothstep(2., 9., crest); }
   float aa = fwidth(crest - y)*.7 + .02, al = smoothstep(-aa, aa, crest - y); if(al < .02) discard;   // (the crest's own slope counted in: steep ones had teeth)
   float q = max(crest - y, 0.), H = uHill.x, Hs = min(H, 280.); vec4 a = hN(t*30. + y/Hs*.31, y/Hs*.85 + sd), b = hN(t*90. - y/Hs*.4, y/Hs*1.9);
   vec2 su = vec2(t*17. + q/Hs*.34, q/Hs*.62 + sd); float sp = clamp((hN(su.x, su.y).r - hN(su.x + .03, su.y).r)*4., -1., 1.);
   vec3 to = normalize(vec3(vHill.x, 0., vHill.z)); float s = max(dot(to, normalize(vec3(uHillS.x, 0., uHillS.z))), 0.);
-  vec3 col = uHillC*(1. + .16*sp + .16*(a.r - .5) + .10*(b.g - .5)); col *= 1. - .13*exp(-q/(H*.035 + 1.2));     // (the wash gathered along the crest)
+  vec3 col = uHillC*(1. + .16*sp + .16*(a.r - .5) + .10*(b.g - .5)); { vec2 rt = normalize(vec2(vHill.z, -vHill.x)); float lit = flank*clamp(dot(rt, normalize(uHillS.xz + 1e-4))*1.8, -1., 1.); col *= 1. + vec3(.105, .085, .055)*lit*(1. - .6*smoothstep(0., H*.7, q)); } col *= 1. - .13*exp(-q/(H*.035 + 1.2));     // (the wash gathered along the crest)
   vec3 mist = mix(uHillF, uHillG, s*s*s*.55); col = mix(col, mist, clamp(smoothstep(0., H*.62 + 6., q)*(.62 + .5*(a.a - .3)) + s*s*s*.16, 0., .92));
   diffuseColor.rgb *= col; diffuseColor.a = al;`); };
     mat.customProgramCacheKey = ()=>'hills-painted' + (S.hillsBehind ? 1 : 0);
@@ -3215,9 +3224,9 @@ STAGES.mountain = {
   hillsBehind:true,
   camFar:4500,                                            // the far corner of the land from the other side of it
   hills:[                                                 // far -> near, cool and tall
-    {r:1560, h:900, col:0xc3d2e4, seed:2.2, bias:.10, peak:.9}, // furthest: palest, nearly the sky   (2027/01/01: they had been 1250, 1020 and 820 m and hid the sky)
-    {r:1440, h:740, col:0xaac0da, seed:5.3, bias:.04, peak:.8},
-    {r:1320, h:600, col:0x94b0c8, seed:8.1, bias:.0, peak:.6},  // nearest ridge: darkest of the three. tall enough to rise over the world's rim
+    {r:1560, h:900, col:0xc3d2e4, seed:8.8, bias:.10, peak:.9}, // furthest: palest, nearly the sky   (2027/01/01: they had been 1250, 1020 and 820 m and hid the sky)
+    {r:1440, h:740, col:0xaac0da, seed:3.6, bias:.04, peak:.8},
+    {r:1320, h:600, col:0x94b0c8, seed:6.7, bias:.0, peak:.6},  // nearest ridge: darkest of the three. tall enough to rise over the world's rim
   ],
   // the land is the author's terrain (10/8; drawn from her own mesh since 10/20): tools/terrain_from_fbx.js -> src/embed/terrain.
   // the route: from the start (the origin, 143 m up on the slope) down to the river, along it through the low valley to
@@ -10037,28 +10046,52 @@ for(let i=0;i<48;i++){
 }
 /* the tie (2027/01/01, 羽結び): a bird won over by the song is joined to the leader by a thread of light. it runs out from the leader with one turn in it, the turn
    draws tight as the bird takes wing, and the thread goes to nothing from both ends. in the colour of the note that won it. drawn by its own shader (no picture) */
-const TIE = {out:.55, tight:1.15, off:1.35, end:2.2, seg:72}, ties = [];
+const TIE = {out:.55, tight:1.15, off:1.35, end:2.2, seg:160, look:3, ring:2}, ties = [], _tf = new THREE.Vector3(), _tv = new THREE.Vector3();
+/* (look, 2027/01/01, user: its white middle read as a cord. four others were made. look: when a bird is won over, ring: round the ring at the end of a day, where the staff was too busy; both the user's choice. 1 motes of light streaming across, 2 one stroke of a wet brush,
+   3 a staff of music with its notes going across, 4 a veil of light. 0 the thread. m: metres along it, n: across) */
+const TIE_LOOKS = `
+  float th1(vec2 p){ p = fract(p*vec2(.1031, .1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y)*p.x); }
+  float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3. - 2.*f); return mix(mix(th1(i), th1(i + vec2(1., 0.)), f.x), mix(th1(i + vec2(0., 1.)), th1(i + 1.), f.x), f.y); }
+  vec4 tieMotes(float t, float v, float m, float T){ float n = v*vW, a = 0., w = 0., q = 0.;
+    for(int i=0;i<4;i++){ float I = float(i), cell = (.24 + .13*I)*max(1., uMid*uPx*13.)/uFore, x = m/cell - T*(3.4 - I*.5)*.3/cell, id = floor(x); for(int j=-1;j<2;j++){ float c = id + float(j); vec2 h = vec2(th1(vec2(c, I*7.3 + 1.)), th1(vec2(c*1.7 + 3.1, I*3.1 + 5.))); float y = (h.x + th1(vec2(c*2.3, I + 9.)) - 1.)*vW*.80, r = max(.018 + .046*h.y*h.y, uPx*vD*(1.5 + 2.9*h.y*h.y)), d = length(vec2((x - c - .5 - (h.y - .5)*.6)*cell*vIso, n - y))/r, tw = .70 + .30*sin(T*(7. + 5.*h.x) + h.y*40.);
+        float g = exp(-d*d*.55), o = exp(-d*.70)*.36; a += (g*1.1 + o)*tw; w += g*tw*(.70 + .40*h.y); q += (g + o)*h.x; } }
+    a = a*smoothstep(.10, .34, vIso) + .20*exp(-v*v*6.); return vec4(mix(mix(uC, uC2, clamp(q*1.4, 0., 1.)), vec3(1.), min(w, .92)), min(a, .97)); }
+  vec4 tieWash(float t, float v, float m, float T){ float y = v + (tn(vec2(m*.55, 8.)) - .5)*.5*smoothstep(0., 4., uLen), w = .30 + .42*tn(vec2(m*.7, 3.)), e = 1. - abs(y)/w, hk = smoothstep(3., 8., uLen), hair = mix(.62 + .5*(tn(vec2(m*1.3, v*2.2 + 4.)) - .5), tn(vec2(m*.55, v*17. + 4.)), hk), fine = mix(.55, tn(vec2(m*1.6 + 9., v*38.)), hk);   /* (hk: short ones, round the ring, without the hairs of the brush: they read as lines of music again) */
+    float body = smoothstep(-.05, .75, e + (fine - .5)*.35), dry = smoothstep(.30, .74, hair*.75 + fine*.30 + .22*(1. - smoothstep(.1, .8, t)) + .12*e), bl = tn(vec2(m*.9 + 5., v*1.6)); return vec4(mix(mix(uC, uC2, smoothstep(.2, .9, t + (bl - .5)*.5)), vec3(1.), .12 + .30*bl), body*dry*(.66 + .34*bl)); }
+  vec4 tieSound(float t, float v, float m, float T){ float en = pow(sin(3.14159*clamp(t, 0., 1.)), .6), sw = .13*en*sin(m*.7 - T*3.), gap = .38*en, px = uPx*vD/vW, a = 0., hd = 0., q = 0.;
+    for(int i=0;i<5;i++){ float d = abs(v - sw - (float(i) - 2.)*gap*.5)/px; a = max(a, (1. - smoothstep(.35, 1.35, d))*.84*(.66 + .34*sin(m*.8 + float(i)*.9 - T*4.))); }
+    float cell = max(.62, uMid*uPx*40.)/uFore, x = m/cell - T*.9, id = floor(x), hs = gap*vW*.34;
+    for(int j=-1;j<2;j++){ float c = id + float(j), h = th1(vec2(c, 4.));  float cm = (c + .5 + T*.9)*cell, ct = clamp(cm/uLen, 0., 1.), ce = pow(max(sin(3.14159*ct), 0.), .6), cs = gap*vW*.34; vec2 p = vec2((m - cm)*vIso*vFwd, (v - .13*ce*sin(cm*.7 - T*3.) - (floor(h*5.99) - 2.5)*gap*.5)*vW); vec2 e = mat2(.93, -.36, .36, .93)*p; float aa = uPx*vD*.8;
+      float head = 1. - smoothstep(-aa, aa, length(e/vec2(1.25, .85)) - cs), up = h < .6 ? 1. : -1., stem = (1. - smoothstep(aa*.3, aa*1.6, abs(p.x - up*cs*1.08)))*step(0., up*p.y)*(1. - smoothstep(cs*3.9, cs*3.9 + aa*2., up*p.y)); float k = max(head, stem*.85)*smoothstep(.05, .22, ct)*smoothstep(.97, .82, ct); if(k > hd){ hd = k; q = fract(h*7.7); } }
+    vec3 nc = mix(uC, uC2, q); return vec4(mix(mix(mix(uC, uC2, t), vec3(1.), .80), mix(nc, vec3(1.), .22), hd), max(a, hd*.96)); }
+  vec4 tieVeil(float t, float v, float m, float T){ float u = .5 + .5*v*vUp + (tn(vec2(m*.45 - T*.5, 2.)) - .5)*.30, p = smoothstep(.02, .30, u)*pow(clamp(1. - u, 0., 1.), 1.5)*2.4, c = tn(vec2(m*1.25 - T*.9, u*.7)), c2 = tn(vec2(m*.45 + T*.5, 11.)); return vec4(mix(mix(uC, uC2, smoothstep(.10, .85, u + (c2 - .5)*.8)), vec3(1.), .28*p), p*(.34 + .42*c + .22*c2)*smoothstep(0., .16, t)*smoothstep(1., .84, t)); }
+`;
 function tieNew(){
   const g = new THREE.PlaneGeometry(1, 1, TIE.seg, 1), m = new THREE.ShaderMaterial({transparent:true, depthWrite:false, side:THREE.DoubleSide, fog:false,
-    uniforms:{uA:{value:new THREE.Vector3()}, uB:{value:new THREE.Vector3()}, uC:{value:new THREE.Color()}, uK:{value:new THREE.Vector4()}, uPx:{value:.001}},   /* uK: the age, how far out it has run, how wide its turn, how far gone */
-    vertexShader:`uniform vec3 uA, uB; uniform vec4 uK; uniform float uPx; varying vec2 vP; varying float vW;
+    uniforms:{uA:{value:new THREE.Vector3()}, uB:{value:new THREE.Vector3()}, uC:{value:new THREE.Color()}, uC2:{value:new THREE.Color()}, uK:{value:new THREE.Vector4()}, uPx:{value:.001}, uLook:{value:0}, uLen:{value:1}, uFore:{value:1}, uMid:{value:10}},   /* uK: the age, how far out it has run, how wide its turn, how far gone */
+    vertexShader:`uniform vec3 uA, uB; uniform vec4 uK; uniform float uPx, uLook, uLen, uFore; varying vec2 vP; varying float vW, vD, vBend, vUp, vFwd, vIso;
       vec3 at(float t){ vec3 d = uB - uA, f = normalize(vec3(d.x, 0., d.z) + 1e-4), s = vec3(-f.z, 0., f.x); float L = length(d), th = 6.2832*smoothstep(.34, .66, t), b = sin(3.14159*t);
-        return uA + d*t + vec3(0., 1., 0.)*(b*L*.075 + uK.z*(1. - cos(th)) + b*.10*sin(t*9. - uK.x*4.)) + f*uK.z*sin(th) + s*b*(.16*sin(t*6. + uK.x*3.) + uK.z*.35*sin(th)); }
-      void main(){ float t = uv.x; vec3 p = at(t), q = at(t + .004) - at(t - .004), v = cameraPosition - p; float dc = length(v); vec3 sd = normalize(cross(q, v)); vW = max(.10, dc*uPx*7.);
-        vP = vec2(t, uv.y*2. - 1.); gl_Position = projectionMatrix*viewMatrix*vec4(p + sd*vP.y*vW, 1.); }`,
-    fragmentShader:`uniform vec3 uC; uniform vec4 uK; varying vec2 vP; varying float vW;
+        return uA + d*t + vec3(0., 1., 0.)*(b*L*.075 + uK.z*(1. - cos(th)) + b*.10*sin(t*9. - uK.x*4.)) + f*uK.z*sin(th) + s*b*(.16*sin(t*6. + uK.x*3.) + uK.z*.35*sin(th)) + (uLook < .5 ? vec3(0.) : vec3(0., 1., 0.)*b*min(L*.022, .5)*sin(t*7.5 - uK.x*2.2)); }
+      void main(){ float t = uv.x; vec3 p = at(t), q = at(t + .004) - at(t - .004), v = cameraPosition - p; float dc = length(v); vec3 sd = normalize(cross(q, v)); if(uLook > 3.5){ vec3 vw = v/dc; sd = normalize(vec3(0., 1., 0.) - vw*vw.y); } vD = dc; vW = uLook < .5 ? max(.10, dc*uPx*7.) : uLook < 1.5 ? max(.34, dc*uPx*16.) : uLook < 2.5 ? max(.26, dc*uPx*17.) : uLook < 3.5 ? max(.50, dc*uPx*32.) : max(.52, dc*uPx*34.); if(uLook > .5) vW = min(vW, max(.10, uLen*uFore*.24));   /* (narrower between two close by, or seen end on: its lines crumpled there) */
+        vec3 vn = v/dc; vIso = clamp(length(cross(q, vn))/(.008*max(uLen, .1)), .05, 1.8); vec3 q1 = at(t + .016) - p, q0 = p - at(t - .016); q1 -= vn*dot(q1, vn); q0 -= vn*dot(q0, vn); vBend = smoothstep(.55, .95, dot(normalize(q1), normalize(q0))); vUp = sd.y < 0. ? -1. : 1.; vec3 rt = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]); vFwd = dot(q, rt) < 0. ? -1. : 1.;
+        vP = vec2(t, uv.y*2. - 1.); gl_Position = projectionMatrix*viewMatrix*vec4(p + sd*(vP.y + (uLook > 3.5 ? .55 : 0.))*vW, 1.); }`,
+    fragmentShader:`uniform vec3 uC, uC2; uniform vec4 uK; uniform float uPx, uLook, uLen, uFore, uMid; varying vec2 vP; varying float vW, vD, vBend, vUp, vFwd, vIso;   /* (vIso: how much shorter it looks along than across, going away from the eye) */
+` + TIE_LOOKS + `
       void main(){ float t = vP.x, v = abs(vP.y), core = 1. - smoothstep(.10, .34, v), soft = (1. - v)*(1. - v), on = 1. - smoothstep(uK.y - .06, uK.y, t), e = min(t, 1. - t)*2., go = smoothstep(uK.w - .25, uK.w, e + .0001), run = .75 + .25*sin(t*34. - uK.x*15.), tip = exp(-pow((t - uK.y + .02)*16., 2.))*step(uK.y, 1.02);
+        if(uLook > .5){ float m = t*uLen, T = uK.x; vec4 c = uLook < 1.5 ? tieMotes(t, vP.y, m, T) : uLook < 2.5 ? tieWash(t, vP.y, m, T) : uLook < 3.5 ? tieSound(t, vP.y, m, T) : tieVeil(t, vP.y, m, T);
+          float lead = 1. - smoothstep(uK.y - .16, uK.y, t), gone = uK.w < .001 ? 1. : mix(go, 1., .35)*(1. - smoothstep(.35, 1.2, uK.w)); c.a *= lead*gone*vBend*smoothstep(1.2, 3.5, vD)*(uLook > 1.5 && uLook < 2.5 ? 1. : 1. - smoothstep(.72, 1., v)); if(c.a < .004) discard; gl_FragColor = linearToOutputTexel(c); return; }
         float a = (core*.95 + soft*.62)*run*on*mix(1., go, step(.001, uK.w)) + tip*soft*.6*on; if(a < .004) discard; gl_FragColor = linearToOutputTexel(vec4(mix(uC, vec3(1.), min(1., core*.80 + tip*.4)), min(a, 1.))); }`});
   const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.visible = false; o.renderOrder = 19; scene.add(o); o.userData = {m:null, t:9}; ties.push(o); return o;
 }
 function tieTo(m, midi, ring){ const o = ties.find(t=>!t.visible) || (ties.length < 16 ? tieNew() : ties[0]); o.userData.m = m; o.userData.t = 0; o.userData.ring = ring || null;   /* (ring: {from, stay}: from that bird (null: the leader), no turn in it, for so many s; m null: to the leader) */
-   o.material.uniforms.uC.value.setHex(NOTE_COL[((midi % 12) + 12) % 12]); o.visible = true; }
+   o.material.uniforms.uC.value.setHex(NOTE_COL[((midi % 12) + 12) % 12]); o.material.uniforms.uC2.value.setHex(NOTE_COL[((midi % 12) + 16) % 12]); o.material.uniforms.uLook.value = o.userData.look = ring ? TIE.ring : TIE.look; o.visible = true; }
 function tieTick(dt){
   for(const o of ties){ if(!o.visible) continue; const u = o.userData, U = o.material.uniforms, G = u.ring, a = u.t += dt, more = G ? G.stay : 0; if(a > TIE.end + more || !G && (!u.m || !u.m.g.visible) || G && !finale){ o.visible = false; u.m = u.ring = null; continue; }
     const S = (a0, a1)=>{ const k = Math.min(1, Math.max(0, (a - a0)/(a1 - a0))); return k*k*(3 - 2*k); };
     if(!pSpine && model) model.traverse(q=>{ if(q.name === 'spine' && !pSpine) pSpine = q; });
     const at = (m, v)=>{ if(m) glowAt(m, v); else if(pSpine) pSpine.getWorldPosition(v); else v.copy(bird.position).y += .45; }; at(G ? G.from : null, U.uA.value); at(u.m, U.uB.value);
-    const L = U.uA.value.distanceTo(U.uB.value); U.uK.value.set(a, 1.06*S(0, TIE.out), G ? 0 : Math.min(1.5, Math.max(.28, L*.055))*(1 - S(TIE.out*.8, TIE.tight)), S(TIE.off + more, TIE.end + more)*1.25); U.uPx.value = 2*Math.tan(camera.fov*Math.PI/360)/innerHeight;
+    const L = U.uA.value.distanceTo(U.uB.value); U.uLen.value = L; if(!u.fore || a < dt*1.5){ _tf.subVectors(U.uB.value, U.uA.value).normalize(); _tv.addVectors(U.uA.value, U.uB.value).multiplyScalar(.5).sub(camera.position).normalize(); u.fore = Math.min(1, Math.max(.22, _tf.cross(_tv).length())); } if(a < dt*1.5 || !u.mid) u.mid = Math.min(40, camera.position.distanceTo(bird.position) + L*.4); U.uMid.value = u.mid; U.uFore.value = u.fore;   /* (how much of its length is seen, kept as it was at the start: the motes would jump) */
+    U.uK.value.set(a, (u.look ? 1.2 : 1.06)*S(0, TIE.out), G || u.look ? 0 : Math.min(1.5, Math.max(.28, L*.055))*(1 - S(TIE.out*.8, TIE.tight)), S(TIE.off + more, TIE.end + more)*1.25); U.uPx.value = 2*Math.tan(camera.fov*Math.PI/360)/innerHeight;
     if(!G && !u.rung && a >= TIE.out){ u.rung = true; songOut(u.m.g.position, 1); } if(a < TIE.out) u.rung = false; }
 }
 let noteNext = 0;
