@@ -1398,10 +1398,11 @@ function flowerDabs(){
   t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); t.needsUpdate = true; return FLOWER_DABS = t;
 }
 /* the leaves of the trees near by (2027/01/01): the author's crowns are smooth pads, and from near their ruled edges showed. sprays of leaves grow
-   out of the pads (each looks to the camera, its leaves pointing away from the pad), only on the trees within reach, more of them the nearer, growing from
-   nothing as the camera comes. the crowns are as she made them, under the sprays, and alone further off. LEAF_SPRAY = false: as it was before.
+   out of the pads (each looks to the camera round its own axis, its leaves pointing away from the pad). the crowns are as she made them, under the sprays, and alone further off. LEAF_SPRAY = false: as it was before.
+   (2027/01/01, user: coming up to a tree, its leaves slid out of it. they used to come one by one, the more the nearer, and the far ones drawn larger: between 140 and 75 m the tree
+   changed its shape, then shrank. now a tree has all its leaves at their own size from so far off (LEAF_FAR) that a spray is some 4 px, and nothing of it changes from there on)
    leafAtlas: four pictures of 256 px: two sprays of leaves, two of blossom (R how light, A where there is something) */
-const LEAF_SPRAY = true;
+const LEAF_SPRAY = true, LEAF_FAR = 200;      // (LEAF_FAR: seen from this many times its own width; whole from .7 of that)
 let LEAF_ATLAS = null;
 function leafAtlas(){
   if(LEAF_ATLAS) return LEAF_ATLAS;
@@ -1422,10 +1423,10 @@ function leafAtlas(){
   const bloom = (x, y, r, L)=>{ const a0 = rnd()*PI2; for(let k=0;k<5;k++){ const a = a0 + k/5*PI2; lay(L + rr(-.08, .08), c=>c.ellipse(x + Math.cos(a)*r*.52, y + Math.sin(a)*r*.52, r*.52, r*.40, a, 0, PI2)); } for(let k=0;k<5;k++){ const a = a0 + k/5*PI2; lay(L + .16, c=>c.ellipse(x + Math.cos(a)*r*.62, y + Math.sin(a)*r*.62, r*.32, r*.26, a, 0, PI2), true); } lay(L - .15, c=>c.ellipse(x, y, r*.15, r*.15, 0, 0, PI2), true); };
   for(const i of [2, 3]) cell(i, ()=>{ for(let k=0;k<3;k++) twig(128, 236, -1.57 + (k - 1)*.75, 120, 3, 40, .12); const P = []; for(let t=0;t<600 && P.length<21;t++){ const a = rnd()*PI2, d = 100*Math.sqrt(rnd()), x = 128 + Math.cos(a)*d, y = 124 + Math.sin(a)*d*.92; if(P.every(p=>Math.hypot(p[0] - x, p[1] - y) > 31)) P.push([x, y]); } P.sort((a, b)=>b[1] - a[1]).forEach(([x, y], k)=>bloom(x, y, rr(17, 26), .34 + .40*(1 - y/236) + rr(-.10, .10))); });
   const a = A.getImageData(0, 0, W, T).data, m = M.getImageData(0, 0, W, T).data, d = new Uint8Array(W*T*4); for(let y=0;y<T;y++) for(let x=0;x<W;x++){ const i = (y*W + x)*4, o = ((T - 1 - y)*W + x)*4; d[o] = d[o + 1] = d[o + 2] = a[i]; d[o + 3] = m[i]; }
-  const t = new THREE.DataTexture(d, W, T); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return LEAF_ATLAS = t;
+  const t = new THREE.DataTexture(d, W, T); t.mipmaps = shapeMips(d, W, T, T); t.generateMipmaps = false; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.needsUpdate = true; return LEAF_ATLAS = t;
 }
 // n places on a crown's leaves (geo: not indexed, balls: its shape's), spread by area; those lost inside another pad left out. 7 numbers each: where, which way
-// out, and its lot (0..1, in rising order: the low ones are seen from the furthest)
+// out, and its lot (0..1: how large, how light)
 function leafPlaces(geo, balls, per, most, fruit){   // (fruit: none laid over them)
   const P = geo.attributes.position, N = geo.attributes.normal, A = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), out = []; let sum = 0, q = 40503; const rnd = ()=>{ q = (q*16807) % 2147483647; return q/2147483647; };
   for(let t=0;t<P.count;t+=3){ a.fromBufferAttribute(P, t); b.fromBufferAttribute(P, t + 1).sub(a); c.fromBufferAttribute(P, t + 2).sub(a); A.push(sum += b.cross(c).length()/2); }
@@ -1465,75 +1466,81 @@ function barked(mat, up){   /* (up: how high the moss goes, m) */ const f = mat.
     mat.customProgramCacheKey = ()=>key + '-bark' + up; return mat; }
 /* the trees, bushes, tufts and pebbles outside the view left out (2027/01/01: a day's whole woods, 700 000 triangles of the mountain's 800 000, were drawn every frame, and an upright phone sees 28 degrees
    of them). add(im): an instanced mesh whose places and colours are in (they stay put from then on); see(cam): just before a frame is drawn; looks again only when the view has moved 3 m or turned
-   2.5 degrees, with that much to spare round its edges */
+   2.5 degrees, with that much to spare round its edges. far: (i)=>how far off the i-th is drawn at all) */
 function makeCull(){
   const L = [], was = {x:1e9, y:0, z:0, e:Array(16).fill(0), p:Array(16).fill(0)}, F = new THREE.Frustum(), M = new THREE.Matrix4();
   return {
     off:false, get list(){ return L; },
-    add(im){ const g = im.geometry, n = im.count, m = im.instanceMatrix.array.slice(0, n*16), c = im.instanceColor ? im.instanceColor.array.slice(0, n*3) : null, s = new Float32Array(n*4), S = new THREE.Sphere(); if(!g.boundingSphere) g.computeBoundingSphere(); im.updateWorldMatrix(true, false);
+    add(im, far){ const g = im.geometry, n = im.count, m = im.instanceMatrix.array.slice(0, n*16), c = im.instanceColor ? im.instanceColor.array.slice(0, n*3) : null, s = new Float32Array(n*4), S = new THREE.Sphere(); if(!g.boundingSphere) g.computeBoundingSphere(); im.updateWorldMatrix(true, false);
       for(let i=0;i<n;i++){ S.copy(g.boundingSphere).applyMatrix4(M.fromArray(m, i*16).premultiply(im.matrixWorld)); s[i*4] = S.center.x; s[i*4 + 1] = S.center.y; s[i*4 + 2] = S.center.z; s[i*4 + 3] = S.radius; }
-      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if(c) im.instanceColor.setUsage(THREE.DynamicDrawUsage); L.push({im, n, m, c, s, on:new Uint8Array(n).fill(1)}); was.x = 1e9; },
+      im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); if(c) im.instanceColor.setUsage(THREE.DynamicDrawUsage); L.push({im, n, m, c, s, far:far && Float32Array.from({length:n}, (_, i)=>far(i)), on:new Uint8Array(n).fill(1)}); was.x = 1e9; },
     drop(im){ const i = L.findIndex(e=>e.im === im); if(i >= 0) L.splice(i, 1); },
     see(cam){ const e = cam.matrixWorld.elements, p = cam.projectionMatrix.elements, w = was.e; let same = !this.off && Math.hypot(e[12] - was.x, e[13] - was.y, e[14] - was.z) < 3 && w[8]*e[8] + w[9]*e[9] + w[10]*e[10] > .99905 && w[4]*e[4] + w[5]*e[5] + w[6]*e[6] > .99905;
       for(let i=0;i<16 && same;i++) if(p[i] !== was.p[i]) same = false; if(same) return;
       was.x = this.off ? 1e9 : e[12]; was.y = e[13]; was.z = e[14]; for(let i=0;i<16;i++){ w[i] = e[i]; was.p[i] = p[i]; } F.setFromProjectionMatrix(M.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
       const N = F.planes.slice(0, 4).map(q=>[q.normal.x, q.normal.y, q.normal.z, q.constant]);   // (the four sides)
-      for(const E of L){ const {im, n, m, c, s, on} = E; let k = 0, ch = false;
-        for(let i=0;i<n;i++){ const x = s[i*4], y = s[i*4 + 1], z = s[i*4 + 2], r = s[i*4 + 3] + 3.5 + .05*Math.hypot(x - e[12], y - e[13], z - e[14]); let v = 1; if(!this.off) for(const q of N) if(q[0]*x + q[1]*y + q[2]*z + q[3] < -r){ v = 0; break; } if(v !== on[i]){ on[i] = v; ch = true; } k += v; }
+      for(const E of L){ const {im, n, m, c, s, on, far} = E; let k = 0, ch = false;
+        for(let i=0;i<n;i++){ const x = s[i*4], y = s[i*4 + 1], z = s[i*4 + 2], D = Math.hypot(x - e[12], y - e[13], z - e[14]), r = s[i*4 + 3] + 3.5 + .05*D; let v = far && D > far[i] + r ? 0 : 1; if(v && !this.off) for(const q of N) if(q[0]*x + q[1]*y + q[2]*z + q[3] < -r){ v = 0; break; } if(v !== on[i]){ on[i] = v; ch = true; } k += v; }
         if(!ch) continue; const a = im.instanceMatrix.array, b = c && im.instanceColor.array; let o = 0;
         for(let i=0;i<n;i++) if(on[i]){ for(let j=0;j<16;j++) a[o*16 + j] = m[i*16 + j]; if(b){ b[o*3] = c[i*3]; b[o*3 + 1] = c[i*3 + 1]; b[o*3 + 2] = c[i*3 + 2]; } o++; }
         im.count = k; for(const [A, sz] of [[im.instanceMatrix, 16], [im.instanceColor, 3]]) if(A){ A.clearUpdateRanges(); if(k){ A.addUpdateRange(0, k*sz); A.needsUpdate = true; } } } }
   };
 }
-/* the sprays themselves, one batch round the camera. set(list): the crowns that may have them ({M: where it stands (a matrix), s: its scale, C: the crown's middle, R: how far it
-   reaches from there, P: leafPlaces, col, pic: 0 leaves 2 blossom, size, reach: seen from this near}). their light and colour are the watercolour's own, as on the crowns (a Lambert material: paintBgMat) */
+/* the sprays themselves: a crown's all in one mesh, one of it for each tree of its kind (o.cull: the day's makeCull, those in view). set(list): the crowns that have them ({M: where it
+   stands (a matrix), s: its scale, C: the crown's middle, R: how far it reaches from there, P: leafPlaces, col, pic: 0 leaves 2 blossom, size: m, far: seen from so many times further than the others (a tree looked at all the way), baked: its places are the world's own}).
+   their light and colour are the watercolour's own, as on the crowns (a Lambert material: paintBgMat). and the small ones round a sitting bird, in a batch of their own (tufts) */
 function makeLeafage(root, o = {}){
-  const MAX = o.max || 12000, base = new THREE.PlaneGeometry(1, 1).translate(0, .20, 0), g = new THREE.InstancedBufferGeometry(); g.index = base.index; for(const k of ['position', 'normal', 'uv']) g.setAttribute(k, base.attributes[k]);
+  const TUFTS = 2600, MAX = TUFTS, base = new THREE.PlaneGeometry(1, 1).translate(0, .20, 0), g = new THREE.InstancedBufferGeometry(); g.index = base.index; for(const k of ['position', 'normal', 'uv']) g.setAttribute(k, base.attributes[k]);
   const at = (name, w)=>{ const A = new THREE.InstancedBufferAttribute(new Float32Array(MAX*w), w); A.setUsage(THREE.DynamicDrawUsage); g.setAttribute(name, A); return A; }, aPos = at('aPos', 3), aNrm = at('aNrm', 3), aCol = at('color', 3), aSz = at('aSz', 4); g.instanceCount = 0;
   let sits = 0;   // (the leader sitting, 0…1)
-  const U = {uLeafT:{value:leafAtlas()}, uLfT:{value:0}, uLfB:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLfG:o.glow || {value:0}}, mat = new THREE.MeshLambertMaterial({color:0xffffff, vertexColors:true});
+  const U = {uLeafT:{value:leafAtlas()}, uLfT:{value:0}, uLfB:{value:Array.from({length:8}, ()=>new THREE.Vector4())}, uLfG:o.glow || {value:0}};
+  const leafMat = still=>{ const mat = new THREE.MeshLambertMaterial({color:0xffffff, vertexColors:true});
   mat.onBeforeCompile = sh=>{ Object.assign(sh.uniforms, U);
-    sh.vertexShader = 'attribute vec3 aPos, aNrm; attribute vec4 aSz; uniform float uLfT; uniform vec4 uLfB[8]; varying vec3 vLf; varying float vLfN;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
+    sh.vertexShader = (still ? 'attribute vec3 aP, aQ; attribute vec4 aK; attribute float aFar; attribute mat4 aM; vec3 aPos, aNrm; vec4 aSz;' : 'attribute vec3 aPos, aNrm; attribute vec4 aSz;') + ' uniform float uLfT; uniform vec4 uLfB[8]; varying vec3 vLf; varying float vLfN;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', (still ? `float lS = length(aM[0].xyz); aPos = (aM*vec4(aP, 1.)).xyz; aNrm = mat3(aM)*aQ/lS; aSz = vec4(aK.z*lS, aK.x, aK.w, aK.z*lS*aFar); vColor *= aK.y;\n` : '') + 'vec3 objectNormal = aNrm;').replace('#include <begin_vertex>', `
   vec3 toC = cameraPosition - aPos, lR = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]), lU = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]); float dc = length(toC), pic = floor(aSz.z), ph = aSz.y*43., nest = 0.;
-  float ls = aSz.x*smoothstep(aSz.w, aSz.w*.74, dc)*smoothstep(1.4, 3.6, dc); for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*smoothstep(lr, lr*.36, length(aPos - b.xyz)); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
+  float ls = aSz.x*smoothstep(aSz.w, aSz.w*.7, dc)*smoothstep(1.4, 3.6, dc); if(dc < 75.){ for(int i=0;i<8;i++){ vec4 b = uLfB[i]; if(b.w > .01){ nest = max(nest, clamp(b.w - 1., 0., 1.)*smoothstep(6.6, 5., length(aPos - b.xyz))); float lr = (i > 0 ? 1.1 : .7) + b.w; ls *= 1. - (.72 + .10*b.w)*smoothstep(lr, lr*.36, length(aPos - b.xyz)); } }   /* (w: 1 a bird on the wing, 2 one sitting: more room about it, so that it is seen) */
   { vec4 b = uLfB[0]; vec3 e = b.xyz - cameraPosition, q = aPos + aNrm*aSz.x*.45 - cameraPosition; float L = length(e), t = dot(q, e)/max(L, .1), si = clamp(b.w - 1., 0., 1.), rr = .10 + .22*si + aSz.x*.56; bool low = fract(aSz.z) > .25; if(low) ls = aSz.x*nest*smoothstep(1.4, 3.6, dc);
-    if(t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = si*max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut); } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
+    if(t > 0. && t < L + (low ? .1 : 1. - .7*si)){ vec3 o = q - e*(t/max(L, .1)); float un = si*max(-dot(o, lU) + .24*t/max(L, .1), 0.)*1.25, cut = low ? smoothstep(.50 + aSz.x*.5, .22 + aSz.x*.3, abs(dot(o, lR)))*si : smoothstep(rr*1.35, rr*.75, length(o)); ls = mix(ls, min(ls, max(un, low ? .2 : ls*.06)), cut); } } }   /* (those below the line to its feet as high as that line, no higher: the crown stays covered up to it) */
     /* (the small ones round a sitting bird: see tufts) */   /* (none of them between the view and the leader: sitting on a crown it was lost behind them) */
-  vec2 od = vec2(dot(aNrm, lR), dot(aNrm, lU)) + .42*vec2(cos(ph*3.1), sin(ph*3.1)); od /= max(length(od), .02); float sw = (sin(uLfT*1.3 + ph + aPos.x*.12) + .5*sin(uLfT*2.9 + ph*1.7))*.05; od = vec2(od.x - od.y*sw, od.y + od.x*sw);
-  vec2 lq = position.x*vec2(od.y, -od.x) + position.y*od; vec3 transformed = aPos + (lR*lq.x + lU*lq.y)*ls + aNrm*ls*.05 + toC/dc*ls*.16; vLf = vec3((pic + (fract(ph*7.3) < .5 ? uv.x : 1. - uv.x))*.25, uv.y, step(1.5, pic)); vLfN = aNrm.y;`);
+  /* (the way a spray grows is its own and stays: out of the pad, leaning to one side. it turned with the view before, and going close by a tree one in twenty spun round faster than 90 degrees a second) */
+  vec3 t1 = normalize(cross(aNrm, abs(aNrm.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), ax = aNrm*.84 + (t1*cos(ph*3.1) + cross(aNrm, t1)*sin(ph*3.1))*.54; vec2 od = vec2(dot(ax, lR), dot(ax, lU)); float ol = length(od); od /= max(ol, .02); float sw = (sin(uLfT*1.3 + ph + aPos.x*.12) + .5*sin(uLfT*2.9 + ph*1.7))*.05; od = vec2(od.x - od.y*sw, od.y + od.x*sw);
+  vec2 lq = position.x*vec2(od.y, -od.x) + position.y*(.58 + .50*ol)*od; vec3 transformed = aPos + (lR*lq.x + lU*lq.y)*ls + aNrm*ls*.05 + toC/dc*ls*.16; vLf = vec3((pic + (fract(ph*7.3) < .5 ? uv.x : 1. - uv.x))*.25, uv.y, step(1.5, pic)); vLfN = aNrm.y;`);
     sh.fragmentShader = 'uniform sampler2D uLeafT; uniform float uLfG; varying vec3 vLf; varying float vLfN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
   { vec4 t = texture2D(uLeafT, vLf.xy); float a = clamp((t.a - .5)/max(fwidth(t.a), .04) + .5, 0., 1.); if(a < .06) discard; diffuseColor.a = a;
     float L = t.r; diffuseColor.rgb *= vLf.z > .5 ? mix(vec3(.62, .40, .47), vec3(1.12), smoothstep(.05, .66, L)) : mix(vec3(.36, .46, .52), vec3(1.46, 1.34, .92), L)*mix(vec3(.66, .74, .84), vec3(1.06, 1.05, 1.), smoothstep(-.7, .6, vLfN)); }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb*uLfG*.8*vLf.z;'); };
-  mat.customProgramCacheKey = ()=>'leaf-spray'; mat.alphaToCoverage = true; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor;
-  const mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; root.add(mesh);
-  const last = new THREE.Vector3(1e9, 0, 0); let list = [], near = [], nMain = 0, tuftKey = ''; const sitters = [], TUFTS = 2600, tv = new THREE.Vector3();
+  mat.customProgramCacheKey = ()=>still ? 'leaf-spray' : 'leaf-tufts'; mat.alphaToCoverage = true; mat.blending = THREE.CustomBlending; mat.blendSrc = THREE.OneFactor; mat.blendDst = THREE.ZeroFactor; mat.blendSrcAlpha = THREE.ZeroFactor; mat.blendDstAlpha = THREE.OneFactor; return mat; };
+  const mat = leafMat(false), still = leafMat(true), mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.visible = false; root.add(mesh);
+  let list = [], tuftKey = '', groups = []; const sitters = [], tv = new THREE.Vector3();
   /* (2027/01/01, user: the crown went bald where a bird sat. the big sprays make way for it, and small ones, smaller the nearer its feet, come up in their place: a nest it sits in. laid once as it sits down, on the crown's own faces) */
   function tufts(){
-    let n = nMain; const p = aPos.array, m = aNrm.array, c = aCol.array, z = aSz.array, top = Math.min(MAX, nMain + TUFTS), R = 6, K = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), put = [];
-    for(const b of sitters) for(const [, t] of near){ const geo = t.P.geo; if(!geo || Math.hypot(t.C[0] - b.x, t.C[1] - b.y, t.C[2] - b.z) > t.R + 3) continue; const G = geo.attributes.position; let q = 40503; const rnd = ()=>{ q = (q*16807) % 2147483647; return q/2147483647; };
+    let n = 0; const p = aPos.array, m = aNrm.array, c = aCol.array, z = aSz.array, top = MAX, R = 6, K = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], fn = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), put = [];
+    for(const b of sitters) for(const t of list){ const geo = t.P.geo; if(!geo || Math.hypot(t.C[0] - b.x, t.C[1] - b.y, t.C[2] - b.z) > t.R + 3) continue; const G = geo.attributes.position; let q = 40503; const rnd = ()=>{ q = (q*16807) % 2147483647; return q/2147483647; };
       for(let i=0;i<G.count;i+=3){ for(let j=0;j<3;j++) K[j].fromBufferAttribute(G, i + j).applyMatrix4(t.M); tv.copy(K[0]).add(K[1]).add(K[2]).divideScalar(3); const ext = Math.max(tv.distanceTo(K[0]), tv.distanceTo(K[1]), tv.distanceTo(K[2])); if(tv.distanceTo(b) > R + ext) continue;
         fn.crossVectors(e1.subVectors(K[1], K[0]), e2.subVectors(K[2], K[0])); const area = fn.length()/2; if(area < 1e-4) continue; fn.divideScalar(area*2); if(fn.x*(tv.x - t.C[0]) + fn.y*(tv.y - t.C[1]) + fn.z*(tv.z - t.C[2]) < -t.R*.35) continue; if(fn.y < -.5) continue;
         for(let k=Math.floor(area*30 + rnd());k>0;k--){ let u = rnd(), v = rnd(); const h = rnd(), w = rnd(); if(u + v > 1){ u = 1 - u; v = 1 - v; } const X = K[0].x + e1.x*u + e2.x*v, Y = K[0].y + e1.y*u + e2.y*v, Z = K[0].z + e1.z*u + e2.z*v, d = Math.hypot(X - b.x, Y - b.y, Z - b.z), f = Math.min(1, d/3), sz = .46 + .70*f*f; if(d > R || h > .22/(sz*sz)) continue; put.push([d, X, Y, Z, fn.x, fn.y, fn.z, sz*(.82 + .36*w), w, h, t]); } } }
     put.sort((u, v)=>u[0] - v[0]);
     for(const [, X, Y, Z, nx, ny, nz, sz, w, h, t] of put){ if(n >= top) break; const v = .86 + .24*w; p[n*3] = X; p[n*3 + 1] = Y; p[n*3 + 2] = Z; m[n*3] = nx; m[n*3 + 1] = ny; m[n*3 + 2] = nz; c[n*3] = t.col.r*v; c[n*3 + 1] = t.col.g*v; c[n*3 + 2] = t.col.b*v;
       z[n*4] = sz; z[n*4 + 1] = (w*7.3) % 1; z[n*4 + 2] = t.pic + ((w*31) % 1 > .5 ? 1 : 0) + .5; z[n*4 + 3] = 1e4; n++; }
-    g.instanceCount = n; mesh.visible = n > 0; for(const A of [aPos, aNrm, aCol, aSz]){ A.addUpdateRange(nMain*A.itemSize, (n - nMain)*A.itemSize); A.needsUpdate = true; }
+    g.instanceCount = n; for(const A of [aPos, aNrm, aCol, aSz]){ A.clearUpdateRanges(); if(n){ A.addUpdateRange(0, n*A.itemSize); A.needsUpdate = true; } }
   }
-  function fill(C){
-    last.copy(C); near.length = 0; for(const t of list){ const d = Math.hypot(t.C[0] - C.x, t.C[1] - C.y, t.C[2] - C.z) - t.R; if(d < t.reach + 9) near.push([d, t]); } near.sort((p, q)=>p[0] - q[0]);
-    let n = 0; const p = aPos.array, m = aNrm.array, c = aCol.array, z = aSz.array;
-    for(const [d, t] of near){ const e = t.M.elements, q = 1/t.s, P = t.P, k1 = 1 + 1.15*smooth01((d - 25)/100);
-      for(let k=0;k<P.length && n<MAX - TUFTS;k+=7){ const lot = P[k + 6], seen = t.reach*(1 - .86*Math.pow(lot, .34)); if(d > seen + 9) break; const x = P[k], y = P[k + 1], w = P[k + 2], nx = P[k + 3]*q, ny = P[k + 4]*q, nz = P[k + 5]*q, h = (lot*7919) % 1, v = .90 + .22*((lot*3571) % 1);
-        p[n*3] = e[0]*x + e[4]*y + e[8]*w + e[12]; p[n*3 + 1] = e[1]*x + e[5]*y + e[9]*w + e[13]; p[n*3 + 2] = e[2]*x + e[6]*y + e[10]*w + e[14]; m[n*3] = e[0]*nx + e[4]*ny + e[8]*nz; m[n*3 + 1] = e[1]*nx + e[5]*ny + e[9]*nz; m[n*3 + 2] = e[2]*nx + e[6]*ny + e[10]*nz;
-        c[n*3] = t.col.r*v; c[n*3 + 1] = t.col.g*v; c[n*3 + 2] = t.col.b*v; z[n*4] = t.size*t.s*(.78 + .5*h)*k1; z[n*4 + 1] = h; z[n*4 + 2] = t.pic + (h > .5 ? 1 : 0); z[n*4 + 3] = seen + t.R; n++; } if(n >= MAX - TUFTS) break; }
-    nMain = n; tuftKey = ''; g.instanceCount = n; mesh.visible = n > 0; for(const A of [aPos, aNrm, aCol, aSz]){ A.clearUpdateRanges(); A.addUpdateRange(0, n*A.itemSize); A.needsUpdate = true; }
+  // one mesh of all the sprays of a kind of crown (L: the trees of it). baked ones, each with places of its own, in one
+  function lay(L){
+    const baked = L[0].baked, all = baked ? L : [L[0]], N = all.reduce((a, t)=>a + t.P.length/7, 0), P = new Float32Array(N*12), Q = new Float32Array(N*12), K = new Float32Array(N*16), V = new Float32Array(N*12), T = new Float32Array(N*8), F = new Float32Array(N*4), I = new Uint16Array(N*6), G = new THREE.InstancedBufferGeometry(), box = new THREE.Box3(); let i = 0;
+    for(const t of all) for(let k=0;k<t.P.length;k+=7, i++){ const q = t.P, lot = q[k + 6], h = (lot*7919) % 1; box.expandByPoint(tv.set(q[k], q[k + 1], q[k + 2]));
+      for(let j=0;j<4;j++){ const o = i*4 + j; for(let u=0;u<3;u++){ P[o*3 + u] = q[k + u]; Q[o*3 + u] = q[k + 3 + u]; V[o*3 + u] = base.attributes.position.array[j*3 + u]; } T[o*2] = base.attributes.uv.array[j*2]; T[o*2 + 1] = base.attributes.uv.array[j*2 + 1]; F[o] = LEAF_FAR*(t.far || 1); K.set([h, .90 + .22*((lot*3571) % 1), t.size*(.78 + .5*h), t.pic + (h > .5 ? 1 : 0)], o*4); }
+      for(let j=0;j<6;j++) I[i*6 + j] = i*4 + base.index.array[j]; }
+    G.setIndex(new THREE.BufferAttribute(I, 1)); for(const [k, A, w] of [['position', V, 3], ['uv', T, 2], ['aP', P, 3], ['aQ', Q, 3], ['aK', K, 4], ['aFar', F, 1]]) G.setAttribute(k, new THREE.BufferAttribute(A, w));
+    const at = baked ? [L[0]] : L, M = new THREE.InstancedBufferAttribute(new Float32Array(at.length*16), 16), C = new THREE.InstancedBufferAttribute(new Float32Array(at.length*3), 3), far = t=>t.size*1.28*t.s*LEAF_FAR*(t.far || 1); at.forEach((t, j)=>{ t.M.toArray(M.array, j*16); t.col.toArray(C.array, j*3); });
+    G.setAttribute('aM', M); G.setAttribute('color', C); G.instanceCount = at.length; G.boundingSphere = box.getBoundingSphere(new THREE.Sphere()); G.boundingSphere.radius += L[0].size;
+    const me = new THREE.Mesh(G, still), im = {geometry:G, instanceMatrix:M, instanceColor:C, matrixWorld:new THREE.Matrix4(), updateWorldMatrix(){}, get count(){ return G.instanceCount; }, set count(n){ G.instanceCount = n; me.visible = n > 0; }}; me.frustumCulled = false; me.raycast = ()=>{}; root.add(me);
+    if(o.cull && !baked) o.cull.add(im, j=>far(at[j])); groups.push({me, im, ball:baked && G.boundingSphere, far:far(L[0])});
   }
-  const smooth01 = v=>{ v = Math.max(0, Math.min(1, v)); return v*v*(3 - 2*v); };
-  return {mesh, mat, get count(){ return g.instanceCount; }, set(L){ list = L; last.x = 1e9; },
-    update(dt, cam){ U.uLfT.value += dt; if(cam.position.distanceToSquared(last) > 36) fill(cam.position); if(!mesh.visible) return;
+  return {mats:[still, mat], get count(){ return groups.reduce((a, q)=>a + (q.me.visible ? q.im.count*q.im.geometry.index.count/6 : 0), 0); },
+    set(L){ list = L; tuftKey = ''; for(const q of groups){ if(o.cull) o.cull.drop(q.im); root.remove(q.me); q.im.geometry.dispose(); } groups = []; const by = new Map(); for(const t of L){ if(!t.P.length) continue; const K = t.baked ? t.col.getHex() : t.pic ? t.P.geo : t.P;      /* (a kind in leaf, and the same in blossom) */ if(!by.has(K)) by.set(K, []); by.get(K).push(t); } for(const q of by.values()) lay(q); },
+    update(dt, cam){ U.uLfT.value += dt; for(const q of groups) if(q.ball) q.me.visible = cam.position.distanceTo(q.ball.center) < q.ball.radius + q.far;
       let n = 0; sitters.length = 0; const B = U.uLfB.value, put = (q, w, sit)=>{ if(sit && q !== perchAt && q.distanceToSquared(cam.position) < 1600) sitters.push(q); if(n < 8 && q.distanceToSquared(cam.position) < 3600) B[n++].set(q.x, q.y, q.z, w); }; sits += ((grounded ? 1 : 0) - sits)*Math.min(1, dt*4); put(grounded && perchAt && perchAt.distanceToSquared(bird.position) < 16 ? perchAt : bird.position, 1 + sits, grounded); for(const m of mates){ if(n > 7) break; if(m.g && m.g.visible) { const on = m.state === 'perched' || m.state === 'ground' ? 1 : 0; m.leafSit = (m.leafSit ?? on) + (on - (m.leafSit ?? on))*Math.min(1, dt*4); put(m.g.position, 1 + m.leafSit, on); } } for(;n<8;n++) B[n].w = 0;
-      if(grounded || !sitters.length || sits < .05){ const key = sitters.map(q=>Math.round(q.x*4) + ',' + Math.round(q.y*4) + ',' + Math.round(q.z*4)).join(';'); if(key && key !== tuftKey){ tuftKey = key; tufts(); } } }};
+      if(grounded || !sitters.length || sits < .05){ const key = sitters.map(q=>Math.round(q.x*4) + ',' + Math.round(q.y*4) + ',' + Math.round(q.z*4)).join(';'); if(key && key !== tuftKey){ tuftKey = key; tufts(); } } mesh.visible = false; for(const b of B) if(b.w > 1.01 && g.instanceCount) mesh.visible = true; }};
 }
 
 /* the standing flowers' pictures (2027/01/01): a clump of flowers to a picture, blades at its foot and the heads over them at their own
@@ -1543,6 +1550,18 @@ function makeLeafage(root, o = {}){
    B the flower's eye, A the shape. drawn on two opaque canvases (what, and the shape) and put together as numbers: nothing half clear is
    ever drawn (iPhone). its smaller sizes made here: the colours weighed by the shape, the shape kept as full as at the full size (the
    browser's own thinned the flowers away with distance) */
+// a sheet of pictures (T square each) made smaller, by halves: the colours weighed by the shape, and as much of each shape kept as at the full size (averaged, thin shapes fade away with distance)
+function shapeMips(d0, W, H, T){
+  const NX = W/T, NY = H/T, mips = [{data:d0, width:W, height:H}], full = [];
+  for(let j=0;j<NY;j++) for(let i=0;i<NX;i++){ let n = 0; for(let y=0;y<T;y++) for(let x=0;x<T;x++) if(d0[((j*T + y)*W + i*T + x)*4 + 3] > 127) n++; full.push(n/(T*T)); }
+  for(let lv=1;lv<6;lv++){ const P = mips[lv - 1], w = P.width >> 1, h = P.height >> 1, t = T >> lv, d = new Uint8Array(w*h*4), D = P.raw || P.data;
+    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let r = 0, g = 0, b = 0, k = 0, n = 0; for(let v=0;v<2;v++) for(let u=0;u<2;u++){ const i = ((y*2 + v)*P.width + x*2 + u)*4, e = D[i + 3] + 1; r += D[i]*e; g += D[i + 1]*e; b += D[i + 2]*e; k += e; n += D[i + 3]; } const o = (y*w + x)*4; d[o] = r/k; d[o + 1] = g/k; d[o + 2] = b/k; d[o + 3] = n/4; }
+    const E = d.slice();
+    for(let j=0;j<NY;j++) for(let i=0;i<NX;i++){ const V = []; for(let y=0;y<t;y++) for(let x=0;x<t;x++) V.push(d[((j*t + y)*w + i*t + x)*4 + 3]); V.sort((a, b)=>b - a); const v = Math.max(20, V[Math.min(V.length - 1, Math.floor(full[j*NX + i]*V.length))]), s = 128/v;   // (the share that shows as at the full size)
+      for(let y=0;y<t;y++) for(let x=0;x<t;x++){ const o = ((j*t + y)*w + i*t + x)*4 + 3; E[o] = Math.min(255, d[o]*s); } }
+    mips.push({data:E, width:w, height:h, raw:d}); }
+  return mips;
+}
 let FLOWER_ATLAS = null;
 function flowerAtlas(){
   if(FLOWER_ATLAS) return FLOWER_ATLAS;
@@ -1609,14 +1628,7 @@ function flowerAtlas(){
   // the numbers, turned foot down as a texture has them, and their smaller sizes
   const a = A.getImageData(0, 0, W, H).data, m = M.getImageData(0, 0, W, H).data, d0 = new Uint8Array(W*H*4);
   for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const o = (y*W + x)*4, i = ((H - 1 - y)*W + x)*4; d0[o] = a[i]; d0[o + 1] = a[i + 1]; d0[o + 2] = a[i + 2]; d0[o + 3] = m[i]; }
-  const mips = [{data:d0, width:W, height:H}], full = [];
-  for(let j=0;j<NY;j++) for(let i=0;i<NX;i++){ let n = 0; for(let y=0;y<T;y++) for(let x=0;x<T;x++) if(d0[((j*T + y)*W + i*T + x)*4 + 3] > 127) n++; full.push(n/(T*T)); }
-  for(let lv=1;lv<6;lv++){ const P = mips[lv - 1], w = P.width >> 1, h = P.height >> 1, t = T >> lv, d = new Uint8Array(w*h*4), D = P.raw || P.data;
-    for(let y=0;y<h;y++) for(let x=0;x<w;x++){ let r = 0, g = 0, b = 0, k = 0, n = 0; for(let v=0;v<2;v++) for(let u=0;u<2;u++){ const i = ((y*2 + v)*P.width + x*2 + u)*4, e = D[i + 3] + 1; r += D[i]*e; g += D[i + 1]*e; b += D[i + 2]*e; k += e; n += D[i + 3]; } const o = (y*w + x)*4; d[o] = r/k; d[o + 1] = g/k; d[o + 2] = b/k; d[o + 3] = n/4; }
-    const E = d.slice();
-    for(let j=0;j<NY;j++) for(let i=0;i<NX;i++){ const V = []; for(let y=0;y<t;y++) for(let x=0;x<t;x++) V.push(d[((j*t + y)*w + i*t + x)*4 + 3]); V.sort((a, b)=>b - a); const v = Math.max(20, V[Math.min(V.length - 1, Math.floor(full[j*NX + i]*V.length))]), s = 128/v;   // (the share that shows as at the full size)
-      for(let y=0;y<t;y++) for(let x=0;x<t;x++){ const o = ((j*t + y)*w + i*t + x)*4 + 3; E[o] = Math.min(255, d[o]*s); } }
-    mips.push({data:E, width:w, height:h, raw:d}); }
+  const mips = shapeMips(d0, W, H, T);
   const t = new THREE.DataTexture(d0, W, H); t.mipmaps = mips; t.generateMipmaps = false; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 2; t.needsUpdate = true;
   return FLOWER_ATLAS = t;
 }
@@ -2687,7 +2699,7 @@ const seaStage = (()=>{
   function goalIsle(on){
     if(isle.visible === on) return;
     isle.visible = on;
-    if(tree) tree.visible = on;   // (its tree hangs off root, not the island: left floating over the sea in the prologue. 12/19, user)
+    leavesOld = true; if(tree) tree.visible = on;   // (its tree hangs off root, not the island: left floating over the sea in the prologue. 12/19, user)
     const off = o=>o.traverse(p=>{ const i = landables.indexOf(p); if(i >= 0){ landables.splice(i, 1); isleOff.push(p); } });
     if(!on){ isleOff = []; off(isle); if(tree) off(tree); }   // (what was landable in it, and only that, comes back)
     else { landables.push(...isleOff); isleOff = []; }
@@ -2711,9 +2723,9 @@ const seaStage = (()=>{
   }
   // (2027/01/01) their leaves near by: looked over again whenever a tree comes or goes (leavesOld)
   let leafage = null, leavesOld = true;
-  function isleLeaves(){ leavesOld = false; if(!LEAF_SPRAY) return; if(!leafage) leafage = makeLeafage(root, {max:4000}); const balls = isleTrees.flatMap(t=>t.sph);
-    leafage.set(leafClumps.map(({mesh, box})=>{ mesh.updateWorldMatrix(true, false); let g = mesh.geometry.clone(); if(g.index) g = g.toNonIndexed(); if(!g.attributes.normal) g.computeVertexNormals(); g.applyMatrix4(mesh.matrixWorld); const c = box.getCenter(new THREE.Vector3());
-      return {M:new THREE.Matrix4(), s:1, C:[c.x, c.y, c.z], R:box.getSize(new THREE.Vector3()).length()*.5, P:leafPlaces(g, balls, 2.1, 600), col:mesh.material.color.clone().multiply(new THREE.Color(...TREE_MEAN.leaf)), pic:0, size:1.35, reach:210}; })); }
+  function isleLeaves(){ leavesOld = false; if(!LEAF_SPRAY) return; if(!leafage) leafage = makeLeafage(root); const balls = isleTrees.flatMap(t=>t.sph);
+    leafage.set(leafClumps.filter(c=>tree === null || tree.visible || !tree.getObjectById(c.mesh.id)).map(({mesh, box})=>{ mesh.updateWorldMatrix(true, false); let g = mesh.geometry.clone(); if(g.index) g = g.toNonIndexed(); if(!g.attributes.normal) g.computeVertexNormals(); g.applyMatrix4(mesh.matrixWorld); const c = box.getCenter(new THREE.Vector3());
+      return {M:new THREE.Matrix4(), s:1, C:[c.x, c.y, c.z], R:box.getSize(new THREE.Vector3()).length()*.5, P:leafPlaces(g, balls, 2.1, 600), col:mesh.material.color.clone().multiply(new THREE.Color(...TREE_MEAN.leaf)), pic:0, size:1.35, far:2.4, baked:true}; })); }
   const eachIsleTree = (x, z, fn)=>{ for(const t of isleTrees) if(Math.abs(x-t.x) < t.reach && Math.abs(z-t.z) < t.reach) fn(t); };
   function isleTreeTop(x, z){
     let best = null;
@@ -5516,12 +5528,12 @@ function makeMountainStage(key = 'mountain'){
       root.add(im); treeMeshes.push(im); cull.add(im);
     }
     treeShade();
-    if(LEAF_SPRAY){ if(!leafage){ leafage = makeLeafage(root, {glow:landGlowU}); withPools(leafage.mat, poolU); }
+    if(LEAF_SPRAY){ if(!leafage){ leafage = makeLeafage(root, {glow:landGlowU, cull}); for(const m of leafage.mats) withPools(m, poolU); }
       const places = new Map(), PL = (K, per, most)=>places.get(K) || places.set(K, leafPlaces(K.parts.leaf, K.shape.spheres, per, most, K.parts.fruit && Array.from({length:Math.ceil(K.parts.fruit.attributes.position.count/9)}, (_, i)=>new THREE.Vector3().fromBufferAttribute(K.parts.fruit.attributes.position, i*9)))).get(K), M3 = new THREE.Color(...TREE_MEAN.leaf), L = [];
       trees.forEach((t, i)=>{ const K = kindOf(t); if(!K.parts || !K.parts.leaf) return; const v = hsh(i, 3), col = new THREE.Color();   // (each its crown's own colour: as set above, times the leaf picture's average)
         if(t.big) col.setHex(GOAL_LEAF); else if(t.bloom) col.setHex(S.bloom.cols[Math.floor(hsh(i, 9)*S.bloom.cols.length)]).multiplyScalar(.96 + .1*v); else tintVaried(S.leaf || 0x67875f, (v-.5)*.06, (hsh(i,5)-.5)*.1, col).multiply(M3);
         const ys = K.shape.spheres.map(b=>b[1]);
-        L.push({M:new THREE.Matrix4().compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(Y, t.a), sc.setScalar(t.s)), s:t.s, C:[t.x, t.y + (Math.min(...ys) + Math.max(...ys))*.5*t.s, t.z], R:K.reach*t.s, P:t.big ? PL(K, .9, 1500) : PL(K, 1.6, 560), col, pic:t.bloom ? 2 : 0, size:t.big ? 2.3 : 1.65, reach:t.big ? 300 : t.bloom ? 230 : 170}); });
+        L.push({M:new THREE.Matrix4().compose(p.set(t.x, t.y, t.z), q.setFromAxisAngle(Y, t.a), sc.setScalar(t.s)), s:t.s, C:[t.x, t.y + (Math.min(...ys) + Math.max(...ys))*.5*t.s, t.z], R:K.reach*t.s, P:t.big ? PL(K, .9, 1500) : PL(K, 1.6, 560), col, pic:t.bloom ? 2 : 0, size:t.big ? 2.3 : 1.65, far:t.big ? 1.8 : 1}); });
       treeLeaves = L; leafage.set([...treeLeaves, ...bushLeaves]); }
   }
 
@@ -5639,7 +5651,7 @@ function makeMountainStage(key = 'mountain'){
         p.set(b.x, b.y - .15 - r*Math.sin(lean - tilt), b.z); sc.setScalar(b.s);
         M.compose(p, q, sc); im.setMatrixAt(j, M);
         tintVaried(0x86a272, (hsh(i,7)-.5)*.05, (hsh(i,9)-.5)*.1, col); im.setColorAt(j, col);
-        if(leafage){ K.P = K.P || leafPlaces(K.geo, [[0, K.top*.45, 0, K.r, K.top*.55]], 2.2, 220); bushLeaves.push({M:M.clone(), s:b.s, C:[p.x, p.y + K.top*.5*b.s, p.z], R:K.r*b.s, P:K.P, col:col.clone().multiply(new THREE.Color(...TREE_MEAN.leaf)), pic:0, size:1.15, reach:104}); }
+        if(leafage){ K.P = K.P || leafPlaces(K.geo, [[0, K.top*.45, 0, K.r, K.top*.55]], 2.2, 220); bushLeaves.push({M:M.clone(), s:b.s, C:[p.x, p.y + K.top*.5*b.s, p.z], R:K.r*b.s, P:K.P, col:col.clone().multiply(new THREE.Color(...TREE_MEAN.leaf)), pic:0, size:1.15}); }
       });
       im.instanceMatrix.needsUpdate = true; im.instanceColor.needsUpdate = true; im.frustumCulled = false;
       root.add(im); bushMeshes.push(im); cull.add(im);
